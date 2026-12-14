@@ -15,7 +15,6 @@ triggers:
   - type: service_bus
     config: {queueName: orders, connectionString: "#env.Bus.ConnectionString"}
   - type: schedule
-    config: {recurring: true, repeatDelay: 15}
 
 subprocesses:
   - name: Notify

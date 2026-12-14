@@ -165,13 +165,18 @@ These are rebuilt field for field from the reference export and its README.
 |---|---|
 | Every Task but HTTP Request | No parameter schema without many real instances. The mechanism generalises; the schemas do not. HTTP Request is the one in the public templates. |
 | Shared State operations other than `AddOrUpdate` | Only `AddOrUpdate` appears in the reference export. |
-| Environment variables (`#env`) closure | The templates are `#var`-only, so `RequiredEnvironmentVariables` is never exercised. Bare `#env` references in Trigger credential fields are allowed; the closure list is not computed. |
+| Environment variables (`#env`) closure | The templates are `#var`-only and the reference export has no populated `RequiredEnvironmentVariables`, so the list is left empty. `#env` references are allowed; `generate` prints every one it finds, because Frends does not check an empty list at deploy and a missing value shows up only at run time. |
 | Code Task in expression mode (`useStatementMode: false`) | No instance in the corpus or the reference export. Emit it if asked. |
 | Artifacts in an importable file | No runtime behaviour. The diagram side draws them. |
 | Promoted result values | `PromotedResultVariablesJson` is never exercised. |
 | Arbitrary flow graphs | The IR is a tree of sequences plus two fixed attachments (Catch, Intermediate Return) and one fixed cycle (the Checkpoint / Scheduled Resume loop). Merges anywhere other than the step after a decision are unsupported. |
 | A Catch on a Foreach or While, or a Catch handler of more than one shape | A Foreach or While cannot have a Catch. The docs allow exactly one shape after a Catch, so a decision or `wait_until` cannot be the handler (use a Scope). |
 | Catch and Intermediate Return on the same shape | The Task reference allows one flow out "with optionally an Intermediate Return or Catch" in addition. |
+
+**Routing.** "Make me a Frends process" means a working Process when everything
+it needs is in scope: `references/process-generation.md` says to generate the
+export and show its picture, and to offer a diagram instead only when the user
+asks for one or an element is out of scope. Keep that rule when rebuilding.
 
 When the spec asks for something the IR cannot express, **refuse and name the
 element**. Never approximate. The diagram side may draw what this side refuses;
@@ -222,6 +227,16 @@ rather than the corpus it is marked, because that is the stronger evidence.
   record's `ProcessVariablesJson` in ProcessExports. Both forms confirmed.
 - `UsedTasksJson` GUID casing follows the export form: uppercase in Templates,
   lowercase in the tenant's own ProcessExport.
+- **Rules the generator enforces because an import or a run failed without
+  them.** Keep each as a refusal with a regression test:
+  - `new[] { }` anywhere in C# (an expression, a Code Task, `{{ }}`) is CS0826;
+    a typed empty array compiles.
+  - The Checkpoint / Scheduled Resume loop inside a decision branch, a Scope,
+    a loop body or a Catch handler fails the import with "All branches of
+    decision node must join". It goes on the main path only.
+  - A repeating Schedule with `repeatDelaySeconds` 0 fails at run time with a
+    divide by zero. Refuse it; do not derive the delay fields, which the
+    reference export does not show for a repeating Schedule.
 - **Task GUIDs can differ between Tenants.** The same task package has been
   seen under a different GUID in a Tenant than in the public templates: same
   schema, different id. The generator binds to the GUID found in the public
@@ -318,6 +333,10 @@ after that isolates one construct at a time.
   use, and say which path each finding came from.
 - **Change one thing per import.** Round trips are slow and human-mediated; a
   batch of changes yields one bit of information about several hypotheses.
+- **Import the riskiest file first.** When a delivery has several files, the
+  one with constructs the Tenant has not imported yet goes first and alone, so
+  a failure costs one import, not several. The skill's import guidance says
+  the same to users.
 - **Hand over a numbered ladder, not a single file.** For each file: what it
   changes relative to the last one that imported, the predicted result, and what
   each possible outcome would mean. The human imports in order and stops at the

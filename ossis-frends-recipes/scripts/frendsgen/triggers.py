@@ -144,6 +144,15 @@ def trigger_config(kind: str, overrides: Dict[str, Any], where: str):
         # A generated Trigger gets the day it was generated, unless the spec
         # sets one.
         cfg["seasonStartDate"] = datetime.date.today().isoformat()
+    if ttype == "ScheduleTrigger" and cfg.get("recurring") and not (
+            isinstance(cfg.get("repeatDelaySeconds"), (int, float))
+            and cfg["repeatDelaySeconds"] > 0):
+        raise SpecError(
+            f"{where}: a repeating Schedule (`recurring: true`) needs "
+            f"`repeatDelaySeconds` greater than 0. With 0 the Trigger fails at "
+            f"run time with a divide by zero. The reference export has only a "
+            f"Schedule that does not repeat, so `repeatDelay` and "
+            f"`repeatDelayType` are not derived from it: set all three.")
     _check(cfg, "config", ttype)
     if ttype == "HttpApiTrigger":
         _check_api(cfg, where)

@@ -64,6 +64,7 @@ wording instead.
   (otherwise CS1977).
 - Code Task in statement mode with "assign to variable" off returns nothing:
   `return <value>;` is CS8030. Assigning `#var.X = …;` works.
+- C#: `new[] { }` is CS0826; a typed empty array or `new JArray()` compiles.
 - Catch: also works on a Call Subprocess, not on a Foreach or While (wrap those
   in a Scope). The shape after a Catch cannot be a Throw or Return.
 - AI Connector (`references/ai-connector.md`): `#result.Response` can be a JSON

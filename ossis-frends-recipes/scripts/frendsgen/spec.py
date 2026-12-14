@@ -60,7 +60,20 @@ _DYNAMIC_LAMBDA = re.compile(
     r"\.[A-Za-z_]\w*\(\s*(?:\([^()]*\)|[A-Za-z_]\w*)\s*=>")
 
 
+# `new[] { }` has no element to infer the array type from: CS0826 on import.
+# A typed empty array (`new string[] { }`, `new JArray()`) compiles.
+_EMPTY_IMPLICIT_ARRAY = re.compile(r"\bnew\s*\[\s*\]\s*\{\s*\}")
+
+
 def _check_csharp(v: Val, where: str) -> Val:
+    if v.mode in ("csharp", "text") and isinstance(v.value, str):
+        code = v.value if v.mode == "csharp" else " ".join(
+            re.findall(r"\{\{(.*?)\}\}", v.value, re.S))
+        if _EMPTY_IMPLICIT_ARRAY.search(code):
+            raise SpecError(
+                f"{where}: `new[] {{ }}` has no element to infer its type from "
+                f"(CS0826 on import). Name the type, e.g. `new string[] {{ }}`, "
+                f"or use `new JArray()`.")
     if v.mode == "csharp" and isinstance(v.value, str):
         m = _DYNAMIC_LAMBDA.search(v.value)
         if m:
@@ -513,6 +526,31 @@ def subprocess_refs_from_export(doc: Dict[str, Any]) -> Dict[str, SubprocessRef]
     return out
 
 
+def _has_key(v: Any, key: str) -> bool:
+    if isinstance(v, dict):
+        return key in v or any(_has_key(x, key) for x in v.values())
+    if isinstance(v, list):
+        return any(_has_key(x, key) for x in v)
+    return False
+
+
+def _check_wait_until_placement(steps: Any) -> None:
+    """The Checkpoint / Scheduled Resume loop is a cycle. Inside a decision
+    branch, a Scope, a loop body or a Catch handler, Frends refuses the
+    import: "All branches of decision node must join"."""
+    for i, step in enumerate(steps if isinstance(steps, list) else []):
+        if not isinstance(step, dict):
+            continue
+        for k, v in step.items():
+            if k != "wait_until" and _has_key(v, "wait_until"):
+                raise SpecError(
+                    f"steps[{i}].{k}: a wait_until cannot sit inside a decision "
+                    f"branch, a scope, a loop body or a Catch handler. Frends "
+                    f"refuses the import (\"All branches of decision node must "
+                    f"join\"). Put it on the main path and branch on its outcome "
+                    f"after it.")
+
+
 def load_spec(doc: Dict[str, Any]) -> Process:
     unknown = set(doc) - {"name", "description", "trigger", "triggers", "variables",
                           "steps", "modifier", "unique_identifier", "major_version",
@@ -523,6 +561,7 @@ def load_spec(doc: Dict[str, Any]) -> Process:
         raise SpecError(f"unknown top-level key(s) {sorted(unknown)}")
     if not doc.get("name"):
         raise SpecError("spec needs a 'name'")
+    _check_wait_until_placement(doc.get("steps"))
 
     _TARGET[0] = str(doc.get("target", "legacy"))
     if "trigger" in doc and "triggers" in doc:

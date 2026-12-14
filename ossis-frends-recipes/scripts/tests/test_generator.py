@@ -546,6 +546,36 @@ def test_63_refusals():
                             "expression": {"csharp": "{ return 1; }"}}}]), "CS8030")
     refuses(_six([{"code": {"statement_mode": True, "variable": "v",
                             "expression": {"csharp": "{ var x = 1; }"}}}]), "must")
+    # Frends import: CS0826 for an implicitly typed empty array
+    refuses(_six([{"assign": {"variable": "v", "expression": "new[] { }"}},
+                  {"return": "1"}]), "CS0826")
+    refuses(_six([{"code": {"statement_mode": True, "variable": "v", "expression": {
+        "csharp": "{ var a = new [] {}; return a; }"}}}, {"return": "1"}]), "CS0826")
+    refuses(_six([{"return": {"text": "{{ new[]{ } }}"}}]), "CS0826")
+    load_spec(_six([{"assign": {"variable": "v", "expression": "new[] { 1, 2 }"}},
+                    {"return": "1"}]))
+    load_spec(_six([{"assign": {"variable": "v", "expression": "new string[] { }"}},
+                    {"return": "1"}]))
+    # Frends import: "All branches of decision node must join" for a
+    # Checkpoint loop off the main path
+    wait = {"wait_until": {"checkpoint": {"name": "W", "ttl_minutes": 60},
+                           "condition": "true", "every_minutes": 5,
+                           "max_iterations": 3}}
+    refuses(_six([{"decision": {"name": "D", "condition": "true",
+                                "then": [wait], "else": []}},
+                  {"return": "1"}]), "wait_until cannot sit inside")
+    refuses(_six([{"scope": {"name": "S", "do": [wait]}}, {"return": "1"}]),
+            "wait_until cannot sit inside")
+    refuses(_six([{"foreach": {"name": "F", "in": "#var.x", "item": "i",
+                               "do": [wait]}}, {"return": "1"}]),
+            "wait_until cannot sit inside")
+    load_spec(_six([wait, {"return": "1"}]))
+    # Run time: a repeating Schedule with no delay divides by zero
+    refuses(_six([{"return": "1"}], trigger={"type": "schedule", "config": {
+        "recurring": True, "repeatDelay": 15}}), "repeatDelaySeconds")
+    load_spec(_six([{"return": "1"}], trigger={"type": "schedule", "config": {
+        "recurring": True, "repeatDelay": 15, "repeatDelaySeconds": 900}}))
+    load_spec(_six([{"return": "1"}], trigger="schedule"))
     refuses(_six([{**task, "on_error": {"do": [{"return": "1"}, {"return": "2"}]}}]),
             "exactly one shape")
     refuses(_six([{"call": {"subprocess": "Nope"}}]), "not bound")
@@ -635,6 +665,27 @@ def test_skill_frontmatter_matches_the_pinned_description():
     check(fm["description"] == pinned, "SKILL.md description differs from the "
                                        "pinned one (unquoted '#'?)")
     check(len(fm["description"]) <= 1024, "description longer than 1024 characters")
+
+
+
+def test_generate_lists_env_references():
+    """RequiredEnvironmentVariables stays empty, so the #env references a
+    Process needs are printed after generate instead."""
+    import contextlib, io, tempfile
+    from frendsgen.cli import main as cli_main
+    spec = {"name": "EnvList", "target": "6.3", "steps": [
+        {"assign": {"variable": "u", "expression": "#env.Api.BaseUrl"}},
+        {"return": "#env.Api.BaseUrl + #env.Api.Path"}]}
+    with tempfile.TemporaryDirectory() as d:
+        src, out = os.path.join(d, "s.json"), os.path.join(d, "o.json")
+        json.dump(spec, open(src, "w"))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = cli_main(["generate", src, "-o", out])
+    text = buf.getvalue()
+    check(rc == 0, f"generate failed: {text}")
+    check("#env.Api.BaseUrl, #env.Api.Path" in text,
+          f"env references not listed once each, sorted: {text}")
 
 
 def main():
