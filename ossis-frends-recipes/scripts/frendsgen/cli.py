@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import sys
 
 from .spec import load_file, subprocess_refs_from_export
@@ -86,6 +87,12 @@ def _generate(args) -> int:
               f"{', '.join(u.split('/')[2] for u in used)}")
         print("           A task GUID is per-installation. This file will only "
               "bind in a tenant that has these ids (see --tasks-from).")
+    envs = sorted(set(re.findall(r"#env\.[A-Za-z_]\w*\.[A-Za-z_]\w*", text)))
+    if envs:
+        print(f"  env    : {', '.join(envs)}")
+        print("           RequiredEnvironmentVariables is left empty, so Frends "
+              "does not check these at deploy. Give each a value in every "
+              "Environment the Process runs in.")
     print("  Confirm both byte count and md5 at the tenant before reading "
           "anything into an import failure.")
     return 0

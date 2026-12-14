@@ -15,8 +15,10 @@ Scope note before you start: this produces **diagrams**, not importable
 Processes. A Frends Process needs a `process.json` with `ElementParameters`,
 `GraphJson` and `TriggersJson`, and the actual functionality lives in
 `ElementParameters`, not in the BPMN XML. Say so plainly whenever the user's
-phrasing is ambiguous — "make me a Frends process" usually means a picture, but
-check.
+phrasing is ambiguous. When everything the user wants is in the export
+generator's scope (`3-export.md`), "make me a Frends process" means an
+importable export, drawn with this package; a diagram on its own is for when
+they ask for a picture or something is out of scope.
 
 
 > **Since 6.3: shape reference export.** `assets/fixtures/shapes-6.3.json`
