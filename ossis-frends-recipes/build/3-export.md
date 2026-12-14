@@ -252,6 +252,11 @@ interpolates that result, is not an error path; every public template does it
 and none of them contains a Catch. Do not implement this as a validator rule, and
 do not report the templates as violating it. An earlier run did both.
 
+**Import-parser rules to enforce as refusals**, each with a regression test:
+shape names are unique in a Process (Frends refuses a duplicate), and
+`#result[X]` after a join, where X sits in only one branch, is CS0165 — unless
+every other branch ends in Return or Throw, so that nothing joins.
+
 Recover the `Type` → BPMN tag mapping yourself, by joining `ElementParameters` to
 the BPMN element of the same id across your corpus; cross-check the type *names*
 against the published `ElementType` enum (see `2-diagram.md` step 3), and then

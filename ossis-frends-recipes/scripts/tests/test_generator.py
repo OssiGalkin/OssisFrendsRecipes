@@ -688,6 +688,64 @@ def test_generate_lists_env_references():
           f"env references not listed once each, sorted: {text}")
 
 
+def test_shape_names_are_unique():
+    """Frends refuses an import with two shapes of the same name."""
+    a = lambda n, v: {"assign": {"name": n, "variable": v, "expression": "1"}}
+    refuses(_six([a("Same", "x"), a("Same", "y"), {"return": "1"}]),
+            "already used")
+    refuses(_six([a("Same", "x"),
+                  {"decision": {"name": "D", "condition": "true",
+                                "then": [a("Same", "y")], "else": []}},
+                  {"return": "1"}]), "already used")
+    refuses(_six([{"scope": {"name": "Same", "do": [a("Same", "y")]}},
+                  {"return": "1"}]), "already used")
+    load_spec(_six([a("One", "x"), a("Two", "y"), {"return": "1"}]))
+    # unnamed shapes are not compared
+    load_spec(_six([{"assign": {"variable": "x", "expression": "1"}},
+                    {"assign": {"variable": "x", "expression": "2"}},
+                    {"return": "1"}]))
+
+
+def test_result_of_a_branch_shape_after_the_join():
+    """#result[X] after the join, where X ran in one branch only, fails to
+    compile with CS0165."""
+    code = lambda n: {"code": {"name": n, "variable": "v",
+                               "expression": "{ return 1; }"}}
+    refuses(_six([{"decision": {"name": "D", "condition": "true",
+                                "then": [code("C")], "else": []}},
+                  {"return": "#result[C]"}]), "CS0165")
+    refuses(_six([{"decision": {"name": "D", "condition": "true",
+                                "then": [{"scope": {"name": "S",
+                                                    "do": [code("C")]}}],
+                                "else": []}},
+                  {"assign": {"variable": "w", "expression": "#result[C]"}},
+                  {"return": "1"}]), "CS0165")
+    refuses(_six([{"inclusive": {"name": "I", "branches": [
+                      {"name": "a", "condition": "true", "do": [code("C")]}]}},
+                  {"return": "#result[C]"}]), "CS0165")
+    refuses(_six([{"scope": {"name": "Outer", "do": [
+                      {"decision": {"name": "D", "condition": "true",
+                                    "then": [code("C")], "else": []}}]}},
+                  {"return": "#result[C]"}]), "CS0165")
+    # the other branch ends the Process, so there is no join: allowed
+    load_spec(_six([{"decision": {"name": "D", "condition": "true",
+                                  "then": [code("C")],
+                                  "else": [{"throw": {"message": "no"}}]}},
+                    {"return": "#result[C]"}]))
+    # inside the same branch: allowed
+    load_spec(_six([{"decision": {"name": "D", "condition": "true",
+                                  "then": [code("C"), {"return": "#result[C]"}],
+                                  "else": []}},
+                    {"return": "1"}]))
+    # a shape before the decision: allowed
+    load_spec(_six([code("C"),
+                    {"decision": {"name": "D", "condition": "true",
+                                  "then": [{"assign": {"variable": "z",
+                                                       "expression": "1"}}],
+                                  "else": []}},
+                    {"return": "#result[C]"}]))
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:
