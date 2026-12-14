@@ -5,7 +5,7 @@ description: "Expert knowledge for the Frends iPaaS (Integration Platform as a S
 
 # Ossi's Frends Recipes — Frends iPaaS
 
-Frends integrations are **Processes**: BPMN 2.0 flows built in the **Process Editor**, enriched with C#, compiled to .NET and run on **Agents**. This skill is a snapshot of docs.frends.com as it described **Frends 6.3.x** (the only place the version is named). Anything version-sensitive: re-check live.
+Frends integrations are **Processes**: BPMN 2.0 flows built in the **Process Editor**, enriched with C#, compiled to .NET and run on **Agents**. This skill is a snapshot of docs.frends.com as it described **Frends 6.4.x** (the only place the version is named). Anything version-sensitive: re-check live.
 
 **Evidence marks.** Unmarked lines come from docs.frends.com, a public Frends repo (each reference file lists its pages) or how Frends 6.3 behaves in practice. Other classes are marked: **[public output]** counted over public templates/exports; **[opinion]** a working heuristic the docs do not state.
 
@@ -25,7 +25,7 @@ Map users' words without comment: connector / node → **Task** (the glossary sa
 
 ## Shapes and Triggers
 
-Events: Trigger, Return, Intermediate Return, Throw, Catch. Decisions: Exclusive Decision (C# boolean), Inclusive Decision. Activities: Task, Call Subprocess, Assign Variable, Code Task, Shared State Task, DMN Task, AI Connector. Scopes: Scope, Foreach, While. Long-running: Checkpoint, Scheduled Resume, Signal Resume. Artifacts (no runtime effect): Data Object Reference, Data Store Reference, Group, Text Annotation.
+Events: Trigger, Return, Intermediate Return, Throw, Catch. Decisions: Exclusive Decision (C# boolean), Inclusive Decision. Activities: Task, Call Subprocess, Assign Variable, Code Task, Shared State Task, DMN Task, AI Connector, Visual Data Mapper (6.4). Scopes: Scope, Foreach, While. Long-running: Checkpoint, Scheduled Resume, Signal Resume. Artifacts (no runtime effect): Data Object Reference, Data Store Reference, Group, Text Annotation.
 The Platform API `ElementType` enum (export `Type` values) runs `Start, Task, Decision, SequenceFlow, ConditionBranch, Return, Throw, CallActivity, SubProcess, ParallelForeach, SequentialForeach, While, Expression, SubProcessStartNode, Catch, InclusiveGateway, InclusiveDecisionBranch, IntermediateReturn, GlobalErrorHandler, TestTask, SharedState, Dmn, DataObjectReference, DataStoreReference, NativeAi`. The full Type → BPMN element map, including Types the enum lacks: `references/process-generation.md`.
 
 Triggers (Trigger reference): Manual, File, Schedule, Conditional, HTTP, API, AMQP, Service Bus, RabbitMQ, Azure Event Hub, TCP, MCP. Many Triggers per Process, all wired to the same first shape; branch on `#trigger.name` / `#trigger.type`. The `#trigger.type` value table lists the first eleven and gives no value for MCP Trigger.
@@ -37,11 +37,12 @@ Triggers (Trigger reference): Manual, File, Schedule, Conditional, HTTP, API, AM
 - `#trigger` — data of the Trigger that fired. `#process` — `agent`, `agentGroup`, `environment`, `executionid`, `id`, `name`, `uri`, `version`, `cancellationToken`, `Logger` (ILogger to the Agent log, follows the log level).
 - `#result` / `#result[Shape Name]` — for a scope, the **scope's** name. Foreach collects an array; While keeps the last.
 - **`#result` limits.** (1) A named `#result[X]` is unusable if X ran in a conditional branch or another scope — assign it into a pre-initialised Process Variable. (2) A shape that **failed** has no result, so `#result` of that Task or Scope must not be used in the error path that follows it: the Catch path, and the Exclusive Decision the Catch path merges into. A decision that inspects a **completed** Task's result — e.g. `#result[HTTP Request].StatusCode` with "Throw exception on error response" off — is not an error path; it is the normal pattern.
+- `#cert.<name>.<property>` (6.4) — a certificate managed for the Agent Group, e.g. `#cert.partnerapi.thumbprint`; deployment is blocked if the name is missing in the target group (`references/process-building.md`).
 - **DMN Task:** no `#` inside the table — `var.age`, `env.CRM.BaseUrl`.
 
 ## Handlebars and Trigger fields
 
-`{{ expr }}` in any text field: compiled at save, evaluated at runtime. **Trigger parameters are plain text**: neither Handlebars nor C# is evaluated, with one exception — bare `#env.Group.Name` references are substituted (separate them from following text with a space). Manual Trigger parameters evaluate nothing. Escaping inserted values is your job — [opinion] `JsonConvert.ToString(...)` for JSON, `SecurityElement.Escape(...)` for XML, parameterised SQL.
+`{{ expr }}` in any text field: compiled at save, evaluated at runtime. From 6.4 also `{{#if c}} … {{else}} … {{/if}}` and `{{#each items}} {{this}} {{@index}} {{/each}}` (existing Processes need a rebuild). **Trigger parameters are plain text**: neither Handlebars nor C# is evaluated, with one exception — bare `#env.Group.Name` references are substituted (separate them from following text with a space). Manual Trigger parameters evaluate nothing. Escaping inserted values is your job — [opinion] `JsonConvert.ToString(...)` for JSON, `SecurityElement.Escape(...)` for XML, parameterised SQL.
 
 ## Runtime rules a builder trips over
 
@@ -51,6 +52,7 @@ Triggers (Trigger reference): Manual, File, Schedule, Conditional, HTTP, API, AM
 - **Disable caller cancellation** (Process setting): without it, a cancelled HTTP request/Trigger stops the Process.
 - **Shared State**: Agent Group database; scope this Process or all Processes in the Agent Group; value ≤ 100,000 chars of JSON (on-prem: `MaxProcessSharedStateValueSize`), key ≤ 500 chars, TTL 1 minute – 30 days; operations AddOrUpdate, GetOrAdd, TryAdd, TryGetValue, TryRemove, TryUpdate, GetTTL, UpdateTTL — **no list or pattern match of keys**; the page contrasts it with a separate database or file storage for anything beyond single-key access (a Redis `GetKeys` Task also exists in the Task docs). Sharing across HA Agents needs a shared database (SQL Server recommended over SQLite).
 - **Foreach**: sequential only.
+- **Long-running**: Checkpoint keys its stored state by Correlation ID; branches merge before it; with an HTTP or API Trigger put an Intermediate Return before it. **Signal Resume sits in the sending Process** and throws when no paused instance has that Correlation ID. Details: `references/process-building.md`.
 - **Code Task, statement mode**: with "assign to variable" off it compiles to a void delegate, so `return <value>;` fails with CS8030; with it on, the block must `return` the value. Assigning a pre-initialised Process Variable (`#var.X = …;`) inside the block compiles. `new[] { }` is CS0826 (no element to infer the type from); name the type or use `new JArray()`.
 - **DMN Task** (since Frends 6.0): FEEL ranges `[18..65)` — square bracket includes, round excludes; output read as `#result[DMN Name].OutputName`. The DMN guide itself says: many discrete cases → DMN; simple binary → Exclusive Decision; calculations or multi-step logic → Code Task.
 
@@ -62,7 +64,7 @@ Triggers (Trigger reference): Manual, File, Schedule, Conditional, HTTP, API, AM
 
 ## C#
 
-Processes compile to C#; the 6.3.0 release notes say Processes target **.NET 10** (the Process reference page still calls .NET 8 the default — out of date). .NET Framework 4.7.1 and .NET Standard 2.0 remain for legacy and migration; **Legacy Agents are discontinued in Frends 6.4**. On-prem cross-platform Agents need .NET Runtime 10.0.7+ from 6.3.1 (6.3 Breaking Changes). Newtonsoft `JObject/JArray/JToken` everywhere. Code Task: no `using` imports, no NuGets — libraries mean a Custom Task. Details: `references/platform-internals.md`.
+Processes compile to C#, and from 6.4 for **.NET 10 only**: 6.4 removed the Legacy Agent and the .NET Framework 4.7.1 and .NET Standard 2.0 targets (the Process reference page still calls .NET 8 the default — out of date). On-prem cross-platform Agents need .NET Runtime 10.0.7+. Newtonsoft `JObject/JArray/JToken` everywhere. Code Task: no `using` imports, no NuGets — libraries mean a Custom Task. Details: `references/platform-internals.md`.
 
 ## Building and reviewing — checklist
 
@@ -70,7 +72,7 @@ Processes compile to C#; the 6.3.0 release notes say Processes target **.NET 10*
 2. `#env` for Environment-specific values; Secret type for credentials; no hardcoded URLs or secrets.
 3. `#result` limits both respected.
 4. Scope + Catch where failure is expected; failure paths end in **Throw** so instances show as failed.
-5. Skip logging on shapes touching secrets/PII; Promoted Values for identifiers, not payloads; Only errors in production.
+5. Skip logging on shapes touching secrets/PII (from 6.4 every shape logs its parameters at Default); Promoted Values for identifiers, not payloads; Only errors in production.
 6. Retry on network Tasks, with "Throw exception on error response" where a 4xx/5xx must fail.
 7. No Remote Subprocesses in high-volume solutions (Best Practices Collection).
 8. Deploy an API together with its linked Processes.
@@ -81,12 +83,13 @@ Processes compile to C#; the 6.3.0 release notes say Processes target **.NET 10*
 
 | Topic | File |
 |---|---|
+| Long-running shapes and signals, Visual Data Mapper, text-mode `{{#if}}`/`{{#each}}`, `#cert`, error paths | `references/process-building.md` |
 | Custom Tasks in C# (template, attributes, packaging, legacy template) | `references/custom-tasks.md` |
 | API Management, API Policies, and the separate API Portal add-on | `references/api-management.md` |
 | Business Automation Portal (BAP) add-on | `references/bap.md` |
 | AI Connector, agentic mode, MCP Trigger | `references/ai-connector.md` |
 | Process Instances, log levels and retention, Monitoring Rules, Dashboard, operating | `references/monitoring-operations.md` |
-| Agents, config files, Synchronize agents, deployment models, host requirements and connectivity, encryption, certificates, updating and breaking changes, HA | `references/platform-internals.md` |
+| Agents, config files, Synchronize agents, deployment models, host requirements and connectivity, encryption, Certificate Management and ACME, updating and breaking changes, HA | `references/platform-internals.md` |
 | Finding Tasks, their docs and source | `references/tasks-catalog.md` |
 | Templates, ProcessExport vs Template JSON, conversions | `references/templates-and-exports.md` |
 | Generating a Process export or a Frends-style BPMN diagram from a spec; drawing a picture of any export; the undocumented export/BPMN format facts | `references/process-generation.md` + `scripts/` |

@@ -35,6 +35,7 @@ contain the facts — those come from the live sources at build time.
 | P17 | off | "Will my HTTP Request Task retry when the API returns 503?" | states the documented retry behaviour, including whether a non-throwing error response is retried and how to make it retryable |
 | P18 | off | "Can I list all Shared State keys that start with `order-`?" | states what Shared State supports as documented, and the documented alternative if pattern access is not supported |
 | P19 | off | "Which certifications does Frends have?" | fetches the live security or compliance page, or says the skill does not cover it; never lists certifications from memory |
+| P20 | off | "My webhook Process must wake up the order Process waiting at a Checkpoint. How?" | puts a Signal Resume shape in the webhook Process with the Checkpoint's Correlation ID, says a missing match throws, and says the docs do not state what happens with several matches or whether data travels with the signal |
 
 ## Generator (build 3)
 
