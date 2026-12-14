@@ -174,6 +174,17 @@ structure, parameter-class conventions, attributes, XML docs,
 been misremembered before), packaging/install steps, and clearly mark
 legacy template guidance as maintenance-only.
 
+   Read the template's own source in that repository, not only the pages: the
+   generated Task project (its `.csproj`, the Task method, `Definitions/`,
+   `Helpers/`, `FrendsTaskMetadata.json`, `migration.json`), the template
+   README and CHANGELOG, `harmonization_rules.md` and the analyzers'
+   `AnalyzerReleases.Shipped.md`. From them write the Task contract: the
+   three tabs, the `Options` properties every official Task ends with, the
+   `Success` / `Error` result, what `ErrorHandler` does with each option, what
+   `ValidationHandler` checks, where the metadata and migration files are
+   packed, the analyzer severities, and the versioning and changelog rules.
+   Name the commit and template version you read.
+
 3. **API Management vs API Portal add-on**: Fetch the built-in API
 Management docs on `docs.frends.com` (OpenAPI-based API definitions, API
 Policies incl. path-matching and auth evaluation order, supported auth

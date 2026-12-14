@@ -1,77 +1,101 @@
-# Creating Custom Tasks (C# / .NET 8)
+# Creating Custom Tasks (C# / .NET)
 
-**Built for Frends 6.3.x** from `/tasks/task-guides/creating-custom-tasks` (full read), `/tasks/task-guides/frends-official-task-development-guidelines` and `/management-and-operations/task-management` (search excerpts).
+**Built for Frends 6.3.x** from `/tasks/task-guides/creating-custom-tasks` (full read), `/tasks/task-guides/frends-official-task-development-guidelines` and `/management-and-operations/task-management` (search excerpts). The template sections are read from the public, MIT-licensed `github.com/FrendsPlatform/FrendsTasks` (commit 83f9336, template version 2.2.0): `FrendsTaskTemplate/` (README, CHANGELOG, the `Party.Echo.Execute` project), `harmonization_rules.md` and `FrendsTaskAnalyzers/FrendsTaskAnalyzers/AnalyzerReleases.Shipped.md`.
 
-- The custom-task page calls it the **".NET 8 Task template"** and links the monorepo folder `github.com/FrendsPlatform/FrendsTasks/tree/main/FrendsTaskTemplate`; minimum .NET SDK 8.0. The official guidelines page still links the old `FrendsPlatform/FrendsTaskTemplate` repo and says the template targets .NET 8 — the two pages disagree on the location; the custom-task page is the newer link.
-- `FrendsTaskMetadata.json`: the custom-task page says at the **root of the NuGet package**; the guidelines say it **must exist in the Task project folder** (handled by the template). Format: `{"Tasks":[{"TaskMethod":"Namespace.Class.Method"}]}`.
-- Processes in 6.3 compile to .NET 10 (6.3.0 release notes); no page read says the Task template moved past .NET 8. The Task Management page still describes `.NETCoreApp 6.0` packages as working for Processes targeting ".NET versions 6 and 8, which is the latest and default" — dated wording.
-- The guidelines say **target .NET 8 in all new Task development** (.NET 6 only with approval), while the same page's sample project file still shows `<TargetFrameworks>net6.0</TargetFrameworks>`. The template's own project files (`FrendsTasks` repo, main-branch archive read at build time) target **`net8.0`**, so the template follows the guidelines, not the sample.
+- The custom-task page calls it the **".NET 8 Task template"** and links the monorepo folder `github.com/FrendsPlatform/FrendsTasks/tree/main/FrendsTaskTemplate`. The official guidelines page still links the old `FrendsPlatform/FrendsTaskTemplate` repo; the custom-task page is the newer link.
+- **Target framework.** The template's Task project targets **`net8.0`** (minimum .NET SDK 8.0), while Processes compile for .NET 10 from 6.3 (only .NET 10 from 6.4). No page or template file read says the template moved past .NET 8. The guidelines say **target .NET 8 in all new Task development** (.NET 6 only with approval); the same page's sample project file still shows `net6.0`, and the Task Management page still calls .NET 6 and 8 "the latest and default" — dated wording.
+- Partner Tasks must not use the `Frends.*` namespace (guidelines, template README). Task parameters and results must not expose third-party classes (guidelines).
 - **Companion:** `FrendsTaskSkills/frends-task-creator` in the same repository is an Agent Skill (Claude Code plugin `frends-task-creator@frends-tasks`) that scaffolds from `dotnet new frends-task`, swaps the reserved `Frends.*` prefix for your own, and checks the guidelines. This file does not depend on it.
-- Partner Tasks must not use the `Frends.*` namespace (guidelines). Task parameters and results must not expose third-party classes (guidelines).
-- Carried, not re-verified this run (template README not read): the `dotnet new` scaffold commands and the Input/Options/Result + CancellationToken skeleton below.
 
 Primary doc: `https://docs.frends.com/tasks/task-guides/creating-custom-tasks.md` (also `frends-official-task-development-guidelines.md` and `publishing-tasks-to-frends-official-channels.md` in the same folder).
 
 A Custom Task is a .NET class library packed as a NuGet package (.nupkg) and imported via the Tasks admin page in the Control Panel. Use one when no ready-made Task fits and the logic needs third-party libraries that Code Tasks can't load.
 
-## Template (current, .NET 8)
+## Template
 
-Template location per the custom-task page: `https://github.com/FrendsPlatform/FrendsTasks/tree/main/FrendsTaskTemplate`.
-
-Install and scaffold (commands from the template README, still valid):
+Install and scaffold (template README):
 
 ```
 dotnet new install frendstasktemplate --nuget-source https://pkgs.dev.azure.com/frends-platform/frends-tasks/_packaging/main/nuget/v3/index.json
-dotnet new frends-task -F Frends.ClassName.MethodName -D "Description of the Task"
+dotnet new frends-task -F Company.System.Action -D "Description of the Task"
 dotnet new frends-task -h        # help
-dotnet new update                # update template
+dotnet new update                # update the template
+dotnet new uninstall frendstasktemplate
 ```
 
-Naming convention: `Company.System.Action`, e.g. `Frends.Xml.Write`. Requires .NET SDK 8.0+. Optional: `FrendsTaskAnalyzers` NuGet enforces official-Task conventions.
+Run it in the Task repository's root. `-F` is the full name `Company.System.Action` (e.g. `Frends.Xml.Write`; `Frends.*` is reserved for official Tasks). The template ships no `.editorconfig`: the README suggests one in a parent folder shared by your repositories.
+
+What it generates for `Party.Echo.Execute`:
+
+| File | Role |
+|---|---|
+| `Party.Echo.Execute.cs` | `public static class Echo` with `public static Result Execute(...)` |
+| `Definitions/Input.cs`, `Connection.cs`, `Options.cs` | the three parameter tabs |
+| `Definitions/Result.cs`, `Error.cs` | the result contract |
+| `Helpers/ErrorHandler.cs`, `ValidationHandler.cs` | failure and validation handling |
+| `Attributes/RequiredIfAttribute.cs` | a custom validation attribute |
+| `FrendsTaskMetadata.json`, `migration.json` | packed into the NuGet root |
+| `../CHANGELOG.md`, `README.md`, a test project | |
 
 ## Task method rules
 
-- Task = **public static method with a return value**. Non-static or void methods are not discovered. **No overloads** of the same method name.
-- Method parameters become the Task's UI parameters. Class-typed parameters render as structured groups; keep hierarchy ≤ 2 levels.
-- New-generation convention: an `Input` class, a `Connection`/`Options` class, a `Result` class, `CancellationToken` as last parameter, one Task method per package (`Frends.System.Action` package with `Action` method).
-
-Modern-style skeleton:
+- A Task is a **public static method with a return value**; non-static or void methods are not discovered, and the same method name has **no overloads** (custom-task page). The template puts it in a static class.
+- Method parameters become the Task's UI parameters. Class-typed parameters render as structured groups; keep the hierarchy at most 2 levels deep.
+- The template's signature:
 
 ```csharp
-namespace Frends.MySystem.DoSomething;
-
-public class DoSomething
+public static Result Execute(
+    [PropertyTab] Input input,
+    [PropertyTab] Connection connection,
+    [PropertyTab] Options options,
+    CancellationToken cancellationToken)
 {
-    /// <summary>Does the thing.</summary>
-    /// <returns>Object { string Body, int StatusCode, bool Success }</returns>
-    public static async Task<Result> Execute(
-        [PropertyTab] Input input,
-        [PropertyTab] Options options,
-        CancellationToken cancellationToken)
+    try
     {
+        ValidationHandler.Run(input, connection, options);
         cancellationToken.ThrowIfCancellationRequested();
-        // ... implementation
-        return new Result { Success = true };
+        // ... work
+        return new Result { Success = true, Output = output, Error = null };
+    }
+    catch (Exception ex)
+    {
+        return ex.Handle(options);
     }
 }
 ```
 
-`Input` holds required fields, `Options` optional/advanced ones, both documented with XML comments and the attributes below; return a strongly typed `Result` class, not `object`. Async `Task<T>` return values are supported.
+- **Tabs:** `Input` (essential parameters), `Connection` (connection strings, endpoints, credentials; the template says to remove it when the Task makes no connections), `Options` (additional behaviour). `CancellationToken` comes last; pass it to methods that accept it and check it in long loops. Async `Task<Result>` is fine.
+- **`Options` always ends with** `ThrowErrorOnFailure` (bool, default `true`) and `ErrorMessageOnFailure` (string, default empty) — required in official Tasks, as the last two properties (harmonization rules). `ContinueOnFailure` (default `false`) is for Tasks that process batches of files; the template says to remove it otherwise.
+- **Result contract:** `Result { bool Success, <outputs>, Error Error }` with `Error { string Message, Exception AdditionalInfo }`; `Error` is null on success. The method's XML `<returns>` describes that shape: `object { bool Success, string Output, object Error { string Message, Exception AdditionalInfo } }`.
+- **Failure handling (`ErrorHandler.Handle`):** every catch block returns `ex.Handle(options)`; the harmonization rules call hand-written catch logic next to it the most common mistake. An `OperationCanceledException` is always rethrown. With `ThrowErrorOnFailure` on, the original exception is rethrown — or wrapped in a new exception whose message is `ErrorMessageOnFailure`, when that is set. With it off, the Task returns `Success = false` and `Error.Message` (`"<ErrorMessageOnFailure>: <exception message>"` when the override is set), with the exception in `AdditionalInfo`. In a Process this means: with **Throw error on failure** off, check `#result.Success`, because the shape itself succeeds.
+- **Validation (`ValidationHandler.Run`):** runs the DataAnnotations attributes (`[Required]`, `[Range]`, the template's `[RequiredIf]`, …) on every tab object, recursing into nested objects and collections, and throws one `ValidationException` listing all failures. Call it first. The harmonization rules add it only where a parameter carries a validation attribute.
 
 ## Parameter attributes (System.ComponentModel / DataAnnotations)
 
-- `[DefaultValue("...")]` — shown in editor. Values are **expressions**: `"true"` for bool, `"\"C:\\Temp\\\""` for a string.
+- `[PropertyTab]` on each method parameter makes it a tab (`System.ComponentModel`; no Frends-specific NuGet).
+- `[DefaultValue(...)]` — shown in the editor (custom-task page: values are **expressions**, `"true"` for bool, `"\"C:\\Temp\\\""` for a string; the template uses plain values like `[DefaultValue(" ")]` together with `[DisplayFormat(DataFormatString = "Text")]`).
 - `[PasswordPropertyText]` — value logged as `<< Secret >>`. Mandatory for secrets.
-- `[UIHint(nameof(Other), "", condition1, condition2)]` — show field only when `Other` has one of the listed values (bool or enum members).
+- `[UIHint(nameof(Other), "", condition1, condition2)]` — show the field only when `Other` has one of the listed values (bool or enum members).
 - `[DisplayFormat(DataFormatString = "Json"|"Text"|"Xml"|"Sql"|"Expression")]` — default editor type of the field.
-- `[PropertyTab]` — group method parameters as tabs: `public static bool Delete([PropertyTab] string fileName, [PropertyTab] Options options)`.
+- Every public property has XML docs with a realistic `<example>` value, not `null` or an empty string (harmonization rules).
 
 ## Discovery, docs, packaging
 
-- `FrendsTaskMetadata.json` (location: see the disagreement above) whitelists Task methods: `{"Tasks":[{"TaskMethod":"Frends.TaskLibrary.FileActions.DoFileAction"}]}`.
-- **XML documentation comments** surface in the Process Editor. Enable XML doc file generation; the file must be inside the NuGet and named after the package id (`Frends.TaskLibrary.xml`). Parameter-level comments are checked first, then type-level.
+- **`FrendsTaskMetadata.json`** whitelists Task methods: `{"Tasks":[{"TaskMethod":"Party.Echo.Execute.Echo.Execute"}]}` (namespace, class, method). The custom-task page says it sits at the **root of the NuGet package**, the guidelines say it **must exist in the Task project folder**: both are right. The template's `.csproj` keeps it in the project folder and packs it with `PackagePath="/"`.
+- **`migration.json`**, packed the same way, declares how parameters map between Task versions, seeded with `{"Task": "<name>", "Migrations": [{"Version": "1.0.0", "Description": "", "Migration": []}]}`. Add an entry when a release breaks the parameter contract (frends-task-creator's documentation reference).
+- **Analyzers:** the template references `StyleCop.Analyzers` and **`FrendsTaskAnalyzers` `1.*`**. Since FrendsTaskAnalyzers 1.11.0 every rule (FT0001–FT0021: naming, structure, parameters, types, documentation, the metadata file) has **Error** severity, so a convention breach fails the build.
+- **XML documentation comments** surface in the Process Editor (`GenerateDocumentationFile` is on in the template). The XML file must be inside the NuGet and named after the package id. Parameter-level comments are checked first, then type-level.
 - Package with `dotnet pack`. **Assembly name and package id must be identical** (`Frends.TaskTemplate.dll` ↔ `Frends.TaskTemplate.1.0.0.0.nupkg`). Legacy code sometimes needs nuget.exe + .nuspec.
 - Import: Task Management → **Import Task NuGet**. Updating a package can skip updating Processes that use it; deployed Processes are never changed in place — an update only creates a new Process version (Task Management page).
+
+## Versioning and changelog (official Tasks)
+
+From `harmonization_rules.md`, the rules Frends applies to its own Tasks:
+- `MAJOR.MINOR.PATCH`, and **PATCH is never changed**.
+- A breaking change bumps **MAJOR**: renaming or removing an existing parameter is breaking; adding a parameter whose default keeps the current behaviour is not. When unsure, treat it as breaking.
+- Everything else (fix, improvement, new optional parameter) bumps **MINOR**.
+- `CHANGELOG.md` gets one entry per change at the top, written for the Task's user; a breaking line starts exactly with `- **[Breaking Change]** `.
+- Task and test projects use the same target framework and the same analyzer versions; no `GlobalSuppressions.cs` (suppressions live in the shared `.editorconfig`); the build has no warnings.
 
 ## Debugging official Tasks
 
@@ -79,4 +103,4 @@ Sources: `git clone https://github.com/FrendsPlatform/Frends.<Package>.git` → 
 
 ## Legacy template — maintenance only
 
-`https://github.com/CommunityHiQ/TaskTemplate` (`dotnet new frendstask --name Frends.Community.X --className X --taskName Y --EnableCommunityTask true`) targets the older community-task style (`Frends.Community.*` prefix, MIT license). Treat it as **maintenance-only for existing community Tasks**; all new development should use the official .NET 8 template above. CommunityHiQ also hosts many older community Task repos.
+`https://github.com/CommunityHiQ/TaskTemplate` (`dotnet new frendstask --name Frends.Community.X --className X --taskName Y --EnableCommunityTask true`) targets the older community-task style (`Frends.Community.*` prefix, MIT license). Treat it as **maintenance-only for existing community Tasks**; all new development should use the official template above. CommunityHiQ also hosts many older community Task repos.
