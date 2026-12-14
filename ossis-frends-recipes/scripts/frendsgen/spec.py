@@ -551,6 +551,129 @@ def _check_wait_until_placement(steps: Any) -> None:
                     f"after it.")
 
 
+_RESULT_REF = re.compile(r"#result\[\s*\"?([^\]\"]+?)\"?\s*\]")
+
+
+def _step_kind(step: Dict[str, Any]):
+    for k in SUPPORTED_STEPS:
+        if k in step:
+            return k, step[k]
+    return None, None
+
+
+def _step_name(step: Dict[str, Any]):
+    kind, body = _step_kind(step)
+    name = step.get("name")
+    if not name and isinstance(body, dict):
+        name = body.get("name")
+    return name
+
+
+def _child_lists(kind, body) -> List[List]:
+    """The step lists nested directly in one step's body."""
+    if not isinstance(body, dict):
+        return []
+    if kind == "decision":
+        return [body.get("then") or [], body.get("else") or []]
+    if kind == "inclusive":
+        out = [b.get("do") or [] for b in body.get("branches") or []
+               if isinstance(b, dict)]
+        d = body.get("default")
+        out.append((d.get("do") if isinstance(d, dict) else d) or [])
+        return out
+    if kind in ("scope", "foreach", "while"):
+        return [body.get("do") or []]
+    return []
+
+
+def _handler_list(step: Dict[str, Any]) -> List:
+    oe = step.get("on_error")
+    if isinstance(oe, dict) and oe.get("do") is not None:
+        return oe["do"] if isinstance(oe["do"], list) else [oe["do"]]
+    return []
+
+
+def _nested_steps(step: Dict[str, Any]):
+    """Every step inside one step, at any depth, Catch handlers included."""
+    kind, body = _step_kind(step)
+    for lst in _child_lists(kind, body) + [_handler_list(step)]:
+        for sub in lst if isinstance(lst, list) else []:
+            if isinstance(sub, dict):
+                yield sub
+                yield from _nested_steps(sub)
+
+
+def _check_unique_names(steps: Any) -> None:
+    """Frends refuses an import in which two shapes share a name: a name is
+    how #result[Name] finds a shape."""
+    seen: Dict[str, str] = {}
+
+    def walk(lst, where):
+        for i, step in enumerate(lst if isinstance(lst, list) else []):
+            if not isinstance(step, dict):
+                continue
+            w = f"{where}[{i}]"
+            name = _step_name(step)
+            if name:
+                if name in seen:
+                    raise SpecError(
+                        f"{w}: shape name {name!r} is already used at {seen[name]}. "
+                        f"Frends refuses an import with two shapes of the same "
+                        f"name; #result[Name] needs one shape per name.")
+                seen[name] = w
+            kind, body = _step_kind(step)
+            for j, lst2 in enumerate(_child_lists(kind, body)):
+                walk(lst2, f"{w}.{kind}[{j}]")
+            walk(_handler_list(step), f"{w}.on_error.do")
+    walk(steps, "steps")
+
+
+def _terminates(lst: Any) -> bool:
+    if not isinstance(lst, list) or not lst or not isinstance(lst[-1], dict):
+        return False
+    return any(k in lst[-1] for k in ("return", "throw"))
+
+
+def _check_results_after_join(steps: Any) -> None:
+    """A shape inside one branch of a decision has no result on another
+    branch. After the branches join, #result[that shape] does not compile:
+    CS0165 (use of unassigned local variable)."""
+    def walk(lst, where) -> Dict[str, str]:
+        maybe: Dict[str, str] = {}
+        for i, step in enumerate(lst if isinstance(lst, list) else []):
+            if not isinstance(step, dict):
+                continue
+            w = f"{where}[{i}]"
+            for ref in _RESULT_REF.findall(json.dumps(step, ensure_ascii=False)):
+                ref = ref.strip()
+                if ref in maybe:
+                    raise SpecError(
+                        f"{w}: #result[{ref}] refers to a shape inside one branch "
+                        f"of {maybe[ref]}. After the branches join it may not have "
+                        f"run, and Frends fails to compile it (CS0165). Inside the "
+                        f"branch, copy what you need to a Process Variable that is "
+                        f"set before the decision, and read that after the join.")
+            kind, body = _step_kind(step)
+            children = _child_lists(kind, body)
+            if kind in ("decision", "inclusive"):
+                open_paths = [c for c in children if not _terminates(c)]
+                if len(open_paths) >= 2:
+                    label = f"{kind} {_step_name(step)!r}" if _step_name(step) else kind
+                    for c in open_paths:
+                        for sub in c:
+                            if isinstance(sub, dict):
+                                for n in [_step_name(sub)] + [
+                                        _step_name(x) for x in _nested_steps(sub)]:
+                                    if n:
+                                        maybe[n] = label
+            for j, c in enumerate(children):
+                inner = walk(c, f"{w}.{kind}[{j}]")
+                if kind in ("scope", "decision", "inclusive"):
+                    maybe.update(inner)
+        return maybe
+    walk(steps, "steps")
+
+
 def load_spec(doc: Dict[str, Any]) -> Process:
     unknown = set(doc) - {"name", "description", "trigger", "triggers", "variables",
                           "steps", "modifier", "unique_identifier", "major_version",
@@ -562,6 +685,8 @@ def load_spec(doc: Dict[str, Any]) -> Process:
     if not doc.get("name"):
         raise SpecError("spec needs a 'name'")
     _check_wait_until_placement(doc.get("steps"))
+    _check_unique_names(doc.get("steps"))
+    _check_results_after_join(doc.get("steps"))
 
     _TARGET[0] = str(doc.get("target", "legacy"))
     if "trigger" in doc and "triggers" in doc:
