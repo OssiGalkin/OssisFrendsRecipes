@@ -1,6 +1,7 @@
 # Building Processes — long-running shapes, Visual Data Mapper, text-mode logic, certificates, error paths
 
 Built for Frends 6.4.x from: `/reference/shapes/long-running-process-shapes.md`, `/reference/shapes/long-running-process-shapes/checkpoint.md`, `/reference/shapes/long-running-process-shapes/signal-resume.md`, `/frends-development/integrations/long-running-processes.md`, `/guides/development/how-to-use-visual-data-mapper.md`, `/guides/development/using-certificates-in-processes.md`, `/guides/development/how-to-handle-errors-in-frends-processes.md`, `/frends-development/integrations/low-code-development.md`, `/release-notes/frends-6.4/new-features.md`, `/release-notes/frends-6.4/version-6.4.0.md`.
+Also from Frends' public, MIT-licensed `github.com/Frends-Product-Management/frends-claude-plugin` (commit dca85ea): `frends/skills/build-a-process/SKILL.md` ("Checks validation cannot make") and `frends/skills/process-patterns/SKILL.md` (API endpoint and MCP tool entries).
 
 **Not read this build:** the Scheduled Resume reference page.
 
@@ -59,6 +60,21 @@ From the error-handling guide:
 - Error details are lost unless the Catch path stores them.
 - Ending in **Throw** rather than Return lets the Subprocess to call on unhandled error run; the instance is reported as failed. That Subprocess runs for any uncaught exception, cannot resume the Process, and is set in Process settings ("Select Subprocess to call on unhandled error"); it must already exist.
 - Loops: Scope + Catch around the loop stops iteration on an error; Scope + Catch inside the loop body continues it. Initialise error collectors before the loop. If the handler itself throws, the loop stops.
+
+## Error handling by Trigger type
+
+Frends' plugin describes what its sample of real Processes did; the docs give no rule per Trigger type.
+- **API endpoint** (HTTP Trigger): no Scope and Catch around the calls. The HTTP Task is set not to throw on an error response, and the Process passes the other system's status code and body on to the caller, so the caller sees the failure the endpoint saw. Every path, the failure path included, ends in an HTTP result shape with status code, content type and content. Use Scope and Catch only when a failure must be hidden from the caller. Returning 200 with an error message in the body is a mistake: the caller's code sees success.
+- **MCP tool** (MCP Trigger): the Process answers with a success status whatever happened and puts the outcome in the body: a field saying whether it worked, the data when it did, a plain message when it did not. One Scope and Catch around the work produces the failure branch, because an AI client handles a structured "it failed because X" better than a transport error.
+- A Process nobody waits on (Schedule, File, queue Triggers) ends its failure path in **Throw**, so the instance shows as failed and the Subprocess to call on unhandled error runs (above).
+
+## Checks the editor's validation does not make
+
+From the plugin's "Checks validation cannot make". Each of these saves cleanly and fails at run time:
+- An HTTP Request Task sending JSON needs `Content-Type: application/json` set explicitly. The Task does not add it, and the missing header fails silently.
+- A value the failure path needs is assigned to a Process Variable **before** the step that can fail; on the failure path `#result` no longer holds it.
+- A Process started by an HTTP Trigger reaches an HTTP result shape on every path, or the caller gets nothing back.
+- Inside `{{ }}`, a value read from a JObject or JArray is cast to string: `{{(string)#var.Order["note"]}}`. Uncast, every run fails on an ambiguous `StringBuilder.Append` call.
 
 ## Saving (6.4.0)
 

@@ -139,7 +139,11 @@ fetching guidance.
    the Visual Data Mapper shape, text-mode `{{#if}}` / `{{#each}}`, `#cert`
    references, and the error-path mechanics of the error-handling guide. Say
    plainly what the pages leave unstated (several matching instances, data
-   passed with a signal) instead of filling it in.
+   passed with a signal) instead of filling it in. Add the runtime checks that
+   Frends' public `frends-claude-plugin` lists under "Checks validation cannot
+   make" and the error handling its process-patterns skill reports per Trigger
+   type (API endpoint, MCP tool), citing the repo: these are platform facts,
+   not MCP server knowledge. Leave its style rules out.
 
    Read the release notes of the current minor version in full (New Features,
    Breaking Changes, each patch version) and carry every change a builder or

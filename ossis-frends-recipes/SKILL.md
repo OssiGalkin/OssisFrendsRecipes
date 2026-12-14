@@ -71,11 +71,12 @@ Processes compile to C#, and from 6.4 for **.NET 10 only**: 6.4 removed the Lega
 1. Trigger type fits; Trigger fields hold no Handlebars/C#.
 2. `#env` for Environment-specific values; Secret type for credentials; no hardcoded URLs or secrets.
 3. `#result` limits both respected.
-4. Scope + Catch where failure is expected; failure paths end in **Throw** so instances show as failed.
+4. Failure handling fits the Trigger: a background Process ends failure paths in **Throw** so instances show as failed; an HTTP/API endpoint answers every path with a status (pass the upstream error status on); an MCP tool answers success with the outcome in the body (`references/process-building.md`).
 5. Skip logging on shapes touching secrets/PII (from 6.4 every shape logs its parameters at Default); Promoted Values for identifiers, not payloads; Only errors in production.
 6. Retry on network Tasks, with "Throw exception on error response" where a 4xx/5xx must fail.
 7. No Remote Subprocesses in high-volume solutions (Best Practices Collection).
 8. Deploy an API together with its linked Processes.
+9. JSON bodies set `Content-Type: application/json` (the HTTP Request Task does not add it); JObject values inside `{{ }}` cast to `(string)`.
 
 **Do not hand-write or hand-edit BPMN XML.** LLMs are unreliable with it, and Frends exports carry the functionality in `ElementParameters`, outside the BPMN. Reason at the level of shapes, parameters, variables and triggers. When a whole Process or diagram has to be *produced*, write a spec and let `scripts/frendsgen` emit the BPMN and the parameters together (see `references/process-generation.md`).
 
@@ -83,7 +84,7 @@ Processes compile to C#, and from 6.4 for **.NET 10 only**: 6.4 removed the Lega
 
 | Topic | File |
 |---|---|
-| Long-running shapes and signals, Visual Data Mapper, text-mode `{{#if}}`/`{{#each}}`, `#cert`, error paths | `references/process-building.md` |
+| Long-running shapes and signals, Visual Data Mapper, text-mode `{{#if}}`/`{{#each}}`, `#cert`, error paths and error handling per Trigger type, checks validation misses | `references/process-building.md` |
 | Custom Tasks in C# (template, attributes, packaging, legacy template) | `references/custom-tasks.md` |
 | API Management, API Policies, and the separate API Portal add-on | `references/api-management.md` |
 | Business Automation Portal (BAP) add-on | `references/bap.md` |
