@@ -85,7 +85,7 @@ Processes compile to C#, and from 6.4 for **.NET 10 only**: 6.4 removed the Lega
 | Topic | File |
 |---|---|
 | Long-running shapes and signals, Visual Data Mapper, text-mode `{{#if}}`/`{{#each}}`, `#cert`, error paths and error handling per Trigger type, checks validation misses | `references/process-building.md` |
-| Custom Tasks in C# (template, attributes, packaging, legacy template) | `references/custom-tasks.md` |
+| Custom Tasks in C# (template, Task contract and error handling, attributes, packaging, versioning, legacy template) | `references/custom-tasks.md` |
 | API Management, API Policies, and the separate API Portal add-on | `references/api-management.md` |
 | Business Automation Portal (BAP) add-on | `references/bap.md` |
 | AI Connector, agentic mode, MCP Trigger | `references/ai-connector.md` |
