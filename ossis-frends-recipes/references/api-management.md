@@ -2,7 +2,7 @@
 
 **Keep these apart.** API Management ships with every Tenant: it is how a Process is exposed and secured as an API. **API Portal** is a separately purchased add-on for publishing APIs to external developers.
 
-API Management built for Frends 6.3.x from: `/reference/api-management/api-policies.md`, `/release-notes/frends-6.3/breaking-changes` (full read), `/reference/api-management/api-specifications.md`, `/reference/triggers/http-trigger.md`, `/reference/frends-platform-api/platform-api-reference/models.md` (ApiPolicy*, DtoApiKey* schemas), `/get-started/frends-glossary.md`. Not traversed this build: `/reference/api-management/passthrough-apis.md`, `api-monitoring.md`, the `/guides/api-management/` guides, the migration guide, if any (the migration is described from the Breaking Changes page below).
+API Management built for Frends 6.3.x, plus the 6.4.0 release notes, from: `/reference/api-management/api-policies.md`, `/release-notes/frends-6.3/breaking-changes` (full read), `/reference/api-management/api-specifications.md`, `/reference/triggers/http-trigger.md`, `/reference/frends-platform-api/platform-api-reference/models.md` (ApiPolicy*, DtoApiKey* schemas), `/get-started/frends-glossary.md`. Not traversed this build: `/reference/api-management/passthrough-apis.md`, `api-monitoring.md`, the `/guides/api-management/` guides, the migration guide, if any (the migration is described from the Breaking Changes page below).
 
 ## API definitions
 
@@ -11,6 +11,7 @@ API Management built for Frends 6.3.x from: `/reference/api-management/api-polic
 - One Process links to exactly one API operation and has exactly one API Trigger; share logic through Subprocesses.
 - Parameters and responses are not binding: extra request parameters are reachable with `[ ]`, missing ones arrive as `null`; Return may diverge from the spec without validation errors (not recommended).
 - Versioning is automatic: each saved spec change bumps the patch version, each deployment bumps the **major** version; deployed versions are immutable.
+- From 6.4.0, deploying an API to an Agent Group is rejected while another API there still links one of its Processes (6.4.0 release notes).
 - **`securitySchemes` / `security` are documentation only.** Runtime authentication, throttling and access control come from **API Policies**, which change without editing or redeploying the spec.
 - HTTP Trigger is the lightweight alternative (no OpenAPI); its Authorization options are **API Policy** (default), **Basic** (not on Cloud Agents) and **Certificate**. "Public – will be accessible on API Gateway" exposes it through the Gateway.
 

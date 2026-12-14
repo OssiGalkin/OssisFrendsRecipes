@@ -131,6 +131,26 @@ fetching guidance.
    which level log levels are set, and how long Process Instances are retained:
    the default and where it is set.
 
+   Write `references/process-building.md` for the parts of building a Process
+   that do not fit the router: the long-running shapes (Checkpoint parameters,
+   what is stored and where, placement rules, Time to Live expiry, the state
+   size setting, how a paused instance resumes), **which Process a Signal
+   Resume shape sits in and what happens when no paused instance matches**,
+   the Visual Data Mapper shape, text-mode `{{#if}}` / `{{#each}}`, `#cert`
+   references, and the error-path mechanics of the error-handling guide. Say
+   plainly what the pages leave unstated (several matching instances, data
+   passed with a signal) instead of filling it in. Add the runtime checks that
+   Frends' public `frends-claude-plugin` lists under "Checks validation cannot
+   make" and the error handling its process-patterns skill reports per Trigger
+   type (API endpoint, MCP tool), citing the repo: these are platform facts,
+   not MCP server knowledge. Leave its style rules out.
+
+   Read the release notes of the current minor version in full (New Features,
+   Breaking Changes, each patch version) and carry every change a builder or
+   operator acts on into the file it belongs to: new shapes and syntax,
+   removed Agent types and compile targets, logging and masking changes, new
+   Agent settings, deployment rules.
+
    For the DMN Task, cover what catches people: reference values inside the
    table are written without the `#` (`var.X`, `env.G.X`), the FEEL range syntax
    and its bracket semantics (`[18..65)`), and how the table's output is read
