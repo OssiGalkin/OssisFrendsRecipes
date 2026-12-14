@@ -43,7 +43,7 @@ Everything in the skill comes from the documentation at docs.frends.com, the pub
 
 **Tasks:** Frends.HTTP.Request is built in. Any other public Task is read from its C# source on GitHub when the Process is generated, and its GUID comes from an export of your Tenant (`--tasks-from`), since Task GUIDs differ between Tenants.
 
-**Not supported:** Shared State operations other than AddOrUpdate, Promoted Values, and artifacts (text annotations, groups) in an importable Process.
+**Not supported:** Shared State operations other than AddOrUpdate and TryGetValue, Promoted Values, and artifacts (text annotations, groups) in an importable Process.
 
 **Diagrams:** every shape, laid out in the Frends house style. The conventions were measured from the public templates, because they aren't documented anywhere.
 

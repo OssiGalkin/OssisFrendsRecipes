@@ -32,7 +32,9 @@ COMMON_KEYS = {"name", "description", "no_log", "retry", "params", "expression",
 _TARGET = ["legacy"]
 
 # Shared State operations whose parameter set has been observed.
-SHARED_STATE_OPS = {"AddOrUpdate"}
+# Operations with an observed parameter set: AddOrUpdate in the 6.3.2 reference
+# export and in public 5.7 templates, TryGetValue in a public 5.7 template.
+SHARED_STATE_OPS = {"AddOrUpdate", "TryGetValue"}
 
 # Shapes and features that exist in Frends but that this tool refuses to
 # guess at. Naming them is more useful than a generic error.
@@ -347,11 +349,15 @@ def _step_core(s: Any, where: str):
         if op not in SHARED_STATE_OPS:
             raise SpecError(f"{where}: Shared State {op!r} is not supported: only "
                             f"{sorted(SHARED_STATE_OPS)} has an observed parameter set")
+        reading = op == "TryGetValue"
+        if reading and "value" in body:
+            raise SpecError(f"{where}: TryGetValue reads a value; it takes no `value`")
         return SharedState(operation=op, key=_val(body.get("key"), "text", where),
-                           value=_val(body.get("value", "null"), "csharp", where),
-                           ttl_value=str(body.get("ttl", 1)),
+                           value=_val(body.get("value", "" if reading else "null"),
+                                      "csharp", where),
+                           ttl_value=body.get("ttl", 60 if reading else "1"),
                            ttl_multiplier=int(body.get("ttl_multiplier", 60)),
-                           throw_if_false=bool(body.get("throw_if_false", True)),
+                           throw_if_false=bool(body.get("throw_if_false", not reading)),
                            global_scope=bool(body.get("global", False)), **common)
 
     if kind == "dmn":

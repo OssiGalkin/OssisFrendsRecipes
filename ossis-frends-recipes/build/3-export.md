@@ -153,7 +153,7 @@ of the Task, Scope or Call Subprocess it guards, with one handler shape that
 rejoins at the guarded shape's successor); Intermediate Return; Call
 Subprocess and the unhandled-error Subprocess (bound by name from the target
 Tenant's `LinkedSubProcess`, the way task GUIDs are bound); Inclusive
-Decision; Shared State `AddOrUpdate`; DMN Task (built from a table, or carried
+Decision; DMN Task (built from a table, or carried
 verbatim); AI Connector (parameters passed through from a lifted export);
 Checkpoint; Signal Resume; the Checkpoint -> decision -> Scheduled Resume loop
 as one bounded construct; multiple Triggers; Manual Trigger parameters.
@@ -197,12 +197,12 @@ What the public templates showed, and the reader must keep:
 | Excluded | Reason |
 |---|---|
 | A bundled schema for any Task but HTTP Request | Nothing else ships. Other Tasks are named by id, bound from `--tasks-from`, and read live from their C# source (next section). |
-| Shared State operations other than `AddOrUpdate` | Only `AddOrUpdate` appears in the reference export. |
+| Shared State operations other than `AddOrUpdate` and `TryGetValue` | `AddOrUpdate` appears in the reference export and in public 5.7 templates, which write the same element, keys and size, so Shared State is in both forms; `TryGetValue` appears in a public 5.7 template (empty `valueExpression`, `ttlValue` written as a number). No other operation has an instance. |
 | Environment variables (`#env`) closure | The templates are `#var`-only and the reference export has no populated `RequiredEnvironmentVariables`, so the list is left empty. `#env` references are allowed; `generate` prints every one it finds, because Frends does not check an empty list at deploy and a missing value shows up only at run time. |
 | Code Task in expression mode (`useStatementMode: false`) | No instance in the corpus or the reference export. Emit it if asked. |
 | Artifacts in an importable file | No runtime behaviour. The diagram side draws them. |
 | Promoted result values | `PromotedResultVariablesJson` is never exercised. |
-| Arbitrary flow graphs | The IR is a tree of sequences plus two fixed attachments (Catch, Intermediate Return) and one fixed cycle (the Checkpoint / Scheduled Resume loop). Merges anywhere other than the step after a decision are unsupported. |
+| Arbitrary flow graphs | The IR is a tree of sequences plus two fixed attachments (Catch, Intermediate Return) and one fixed cycle (the Checkpoint / Scheduled Resume loop). Merges anywhere other than the step after a decision are unsupported, and so are parallel branches (several flows out of a non-gateway shape). `lift` must refuse both by name; it must never follow one flow and drop the other, or copy a shared tail into two branches. |
 | A Catch on a Foreach or While, or a Catch handler of more than one shape | A Foreach or While cannot have a Catch. The docs allow exactly one shape after a Catch, so a decision or `wait_until` cannot be the handler (use a Scope). |
 | Catch and Intermediate Return on the same shape | The Task reference allows one flow out "with optionally an Intermediate Return or Catch" in addition. |
 

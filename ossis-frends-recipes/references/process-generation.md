@@ -15,13 +15,13 @@ Run everything from `scripts/` (a read-only skill directory is fine; write outpu
 
 ## Scope
 
-**Importable export (`generate`), legacy form** (the default) — Manual Trigger; `Frends.HTTP.Request`; Assign Variable; Code Task; Exclusive Decision whose branches terminate or merge back to the step after the decision; Foreach; While; Return; Throw; Process Variables.
+**Importable export (`generate`), legacy form** (the default) — Manual Trigger; `Frends.HTTP.Request`; Assign Variable; Code Task; Exclusive Decision whose branches terminate or merge back to the step after the decision; Foreach; While; Return; Throw; Process Variables; Shared State `AddOrUpdate` and `TryGetValue`.
 
-**Importable export, `target: "6.3"`** — everything above plus every other documented shape and all twelve Triggers: Scope; Catch; Intermediate Return; Call Subprocess; Subprocess to call on unhandled error; Inclusive Decision; Shared State `AddOrUpdate`; DMN Task; AI Connector; Checkpoint; Signal Resume; the Checkpoint / Scheduled Resume wait loop; several Triggers on one Process; Manual Trigger parameters. Each is rebuilt field for field from a reference export made in the Frends 6.3.2 Process Editor (`assets/fixtures/`), and lifting that export and regenerating it reproduces every shape entry by Id. Four constructs are not in the export and follow the fixtures README's description instead: Catch on a Call Subprocess, the unhandled-error Subprocess, the Scheduled Resume loop and the Service Bus Trigger. The queue and hub Triggers need real connection settings (broker address, connection string) before they activate.
+**Importable export, `target: "6.3"`** — everything above plus every other documented shape and all twelve Triggers: Scope; Catch; Intermediate Return; Call Subprocess; Subprocess to call on unhandled error; Inclusive Decision; DMN Task; AI Connector; Checkpoint; Signal Resume; the Checkpoint / Scheduled Resume wait loop; several Triggers on one Process; Manual Trigger parameters. Each is rebuilt field for field from a reference export made in the Frends 6.3.2 Process Editor (`assets/fixtures/`), and lifting that export and regenerating it reproduces every shape entry by Id. Four constructs are not in the export and follow the fixtures README's description instead: Catch on a Call Subprocess, the unhandled-error Subprocess, the Scheduled Resume loop and the Service Bus Trigger. The queue and hub Triggers need real connection settings (broker address, connection string) before they activate.
 
 **Any other public Task** (both forms) is named by its id and read live from its source; see *Tasks other than HTTP Request* below.
 
-Still refused by name: other Shared State operations, a filled `RequiredEnvironmentVariables` list (`generate` prints the `#env` references instead), promoted values, artifacts in an importable file, arbitrary graphs. HTTP Request is the one Task the skill carries, with its parameter set and the public templates' GUID.
+Still refused by name: Shared State operations other than `AddOrUpdate` and `TryGetValue`, a filled `RequiredEnvironmentVariables` list (`generate` prints the `#env` references instead), promoted values, artifacts in an importable file, arbitrary graphs (parallel branches; a step reached from branches of different decisions). HTTP Request is the one Task the skill carries, with its parameter set and the public templates' GUID.
 
 **Diagram only (`diagram.generate`)** — the full vocabulary: `trigger`, `scope_trigger`, `task`, `assign_variable`, `code_task`, `shared_state_task`, `call_subprocess`, `dmn_task`, `ai_connector`, `decision`, `inclusive_decision`, `return`, `throw`, `intermediate_return`, `scope`, `foreach`, `while`, `catch`, `checkpoint`, `signal_resume`, `scheduled_resume`; plus `artifacts` (`text_annotation`, `data_object_reference`, `data_store_reference`, `group`) and a per-node `color`. Arbitrary flow graphs, cycles included.
 
@@ -91,6 +91,12 @@ Nothing about them ships with the skill. Name the Task by its id and give its so
 - `FRENDS_TASK_OFFLINE=1` forbids network access: then only the cache, a local clone or a shape in the `--tasks-from` export can describe a Task.
 - `lift` carries a non-HTTP Task's parameters cell by cell, so a lifted spec regenerates them as they were.
 
+### What `lift` refuses
+
+`lift` reads an export into a spec only when the spec can say the same thing; otherwise it names what stops it, and never drops or copies a shape:
+- **Parallel branches:** two or more flows out of a Trigger, a container's start event or an activity, with no gateway. Frends runs both branches; the spec has no construct for it.
+- **A step reached from branches of different decisions**, e.g. two failure branches of two nested decisions sharing one clean-up Task and Return. A branch can only merge back at the step after its own decision.
+
 ### 6.3 additions (`target: "6.3"`; `assets/examples/all-shapes-6.3.yaml` uses every one)
 
 ```yaml
@@ -113,6 +119,7 @@ steps:
   - dmn: {inputs: [{expression: var.total, type: integer}], output: Category,
           rules: [{when: ["<5"], then: '"Low"'}]}
   - shared_state: {operation: AddOrUpdate, key: k, value: {csharp: "#var.x"}, ttl: 2}
+  - shared_state: {operation: TryGetValue, key: k, global: true}   # no value; ttl 60 and throw_if_false false by default
   - ai_connector: {params: {...from lift --spec...}, user_prompt: "...", model: "..."}
   - wait_until: {checkpoint: {name: Wait}, condition: "...", every_minutes: 60, max_iterations: 24}
   - checkpoint: {name: Before signal}
