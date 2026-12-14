@@ -1,12 +1,16 @@
-"""Supported task parameter schemas.
+"""Task parameter schemas and bindings.
 
-Only one task is supported, chosen by corpus coverage rather than importance:
-Frends.HTTP.Request appears in 30 of the 77 public templates, 82 shape
-instances, and all 82 use exactly the key set and key order below. That is
-enough evidence to rebuild it byte-identically; no other task has it.
+One Task lives in the skill: Frends.HTTP.Request, chosen by corpus coverage.
+It appears in 30 of the 77 public templates, 82 shape instances, all with
+exactly the key set and key order below, and it binds to the public
+templates' GUID.
 
-Adding a task means adding an entry here plus enough real instances to run
-the rebuild test against. Without those instances, don't add it.
+Every other public Task is named in a spec by its id (`Frends.SFTP.ReadFile`)
+and handled at generation time, nothing bundled: its GUID, version and
+`LinkedTasks` entry come from an export of the target Tenant
+(`--tasks-from`), and its parameters are read live from its C# source
+(`tasksource.py`, `taskdesc.py`) at that version. Where that export also
+holds a shape of the Task, the shape's key set wins.
 """
 
 from typing import Any, Dict
@@ -57,26 +61,52 @@ def _linked_task_lists(doc: Dict[str, Any]):
                _json.loads(p.get("UsedTasksJson") or "[]"))
 
 
-def profile_from_export(doc: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
+def _shapes_by_guid(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """guid -> Parameters of the first Task shape bound to it."""
+    import json as _json
+    procs = list(doc.get("Processes", []) or [])
+    procs += [(t.get("ProcessInfo") or {}).get("Process") or {}
+              for t in doc.get("ProcessTemplates", []) or []]
+    out: Dict[str, Any] = {}
+    for p in procs:
+        ep = p.get("ElementParameters") or "[]"
+        for e in (_json.loads(ep) if isinstance(ep, str) else ep):
+            st = e.get("SelectedTypeId") or ""
+            if e.get("Type") == 1 and st.startswith("/ProcessTask/"):
+                out.setdefault(st.split("/")[2].lower(), e.get("Parameters"))
+    return out
+
+
+def profile_from_export(doc: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     """Read the task bindings an export carries, matched by PackageId.
 
     LinkedTasks is the only place an export names a task in words, so it is
-    the only honest way to learn an installation's GUIDs."""
+    the only honest way to learn an installation's GUIDs. HTTP Request keeps
+    its logical key; any other Task is keyed by its package id and keeps its
+    LinkedTasks entry, plus the Parameters of a shape of it if the export
+    holds one."""
     by_package = {m["package_id"]: k for k, m in TASK_META.items()}
-    prof: Dict[str, Dict[str, str]] = {}
+    shapes = _shapes_by_guid(doc)
+    prof: Dict[str, Dict[str, Any]] = {}
     for linked, used in _linked_task_lists(doc):
         for lt in linked or []:
-            key = by_package.get(lt.get("PackageId"))
-            if key is None:
+            pkg = lt.get("PackageId")
+            if not pkg:
                 continue
+            key = by_package.get(pkg, pkg)
             guid = (lt.get("Id") or "").lower()
             version = "v1"
             for ref in used:
                 parts = ref.split("/")
                 if len(parts) == 4 and parts[2].lower() == guid:
                     version = parts[3]
-            prof[key] = {"guid": guid, "version": version,
-                         "package_version": lt.get("PackageVersion") or ""}
+            entry = {"guid": guid, "version": version,
+                     "package_version": lt.get("PackageVersion") or ""}
+            if key not in TASK_META:
+                entry.update(name=lt.get("Name") or "",
+                             framework=lt.get("FrameworkIdentifier") or ".NETCoreApp",
+                             instance=shapes.get(guid))
+            prof[key] = entry
     return prof
 
 
@@ -87,9 +117,13 @@ def register_profile(doc: Dict[str, Any], name: str = None):
     if not prof:
         return None
     for known, kp in PROFILES.items():
-        if all(kp.get(k, {}).get("guid") == v["guid"] for k, v in prof.items()):
+        if all(kp.get(k) == v for k, v in prof.items()):
             return known
-    name = name or "export:" + next(iter(prof.values()))["guid"][:8]
+    if not name:
+        import hashlib
+        import json as _json
+        ids = _json.dumps(prof, sort_keys=True, default=str)
+        name = "export:" + hashlib.sha1(ids.encode()).hexdigest()[:8]
     PROFILES[name] = prof
     return name
 
@@ -99,8 +133,15 @@ def binding(task: str, profile: str = DEFAULT_PROFILE):
         raise SpecError(f"unknown task profile {profile!r}. Known: "
                         f"{sorted(PROFILES)}")
     if task not in PROFILES[profile]:
+        if task not in TASK_META:
+            raise SpecError(
+                f"{task}: no GUID for it. A Task's GUID is per Tenant: pass "
+                f"--tasks-from <an export from the target Tenant of a Process "
+                f"that uses {task}>.")
         raise SpecError(f"task {task!r} has no binding in profile {profile!r}")
-    b, meta = PROFILES[profile][task], TASK_META[task]
+    b = PROFILES[profile][task]
+    meta = TASK_META.get(task) or {"package_id": task, "name": b["name"],
+                                   "framework": b["framework"]}
     # SelectedTypeId always uses the lowercase GUID (324/324 corpus, 1/1 tenant).
     return {
         "selected_type_id": f"/ProcessTask/{b['guid']}/{b['version']}",
@@ -223,3 +264,80 @@ def parse_http_request(params: Dict[str, Any]) -> Dict[str, Any]:
 
 BUILDERS = {"http_request": build_http_request}
 PARSERS = {"http_request": parse_http_request}
+
+# ---------------------------------------------------------------------------
+# every other Task: described live
+# ---------------------------------------------------------------------------
+
+NOTES = []          # what generation learned about live Tasks; `generate` prints it
+_DESCRIBED: Dict[Any, Any] = {}
+
+
+def is_task_id(name: str) -> bool:
+    import re
+    return bool(name) and name not in BUILDERS and bool(
+        re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*){2,}", name))
+
+
+def describe_live(task: str, profile: str, source: Any = None):
+    """The description of a non-HTTP Task, read once per (task, profile)."""
+    from . import tasksource, taskdesc
+    key = (task, profile, source)
+    if key in _DESCRIBED:
+        return _DESCRIBED[key]
+    binding(task, profile)                  # refuses an unbound Task by name
+    b = PROFILES[profile][task]
+    inst = b.get("instance")
+    desc = None
+    try:
+        r = tasksource.read(task, b.get("package_version") or None, source)
+        desc = taskdesc.describe(r["files"], r["task_method"])
+        NOTES.append(f"{task}: parameters read from {r['url']} at {r['version']} "
+                     f"({r['commit'][:7]})")
+        if r["note"]:
+            NOTES.append(r["note"])
+        if r.get("first_files") and not inst:
+            first = taskdesc.describe(r["first_files"], r["task_method"])
+            if taskdesc.shape(first) != taskdesc.shape(desc):
+                NOTES.append(
+                    f"{task} {r['version']}: the parameters changed within this "
+                    f"version number; the newest set was used. If the import is "
+                    f"refused, pass --tasks-from an export holding a shape of "
+                    f"this Task: its key set then wins.")
+    except SpecError as exc:
+        if not inst:
+            raise SpecError(
+                f"{task}: its source could not be read ({exc}). Give the source "
+                f"link from the Task's page on docs.frends.com as `source:` on the "
+                f"step, or pass --tasks-from an export that holds a shape of it.")
+        NOTES.append(f"{task}: source not read ({exc}); using the key set of its "
+                     f"shape in the --tasks-from export, with empty defaults.")
+    if inst:
+        desc, note = taskdesc.merge_instance(desc, inst)
+        if note:
+            NOTES.append(f"{task}: {note}")
+    _DESCRIBED[key] = desc
+    return desc
+
+
+def build(task: str, params: Dict[str, Any], profile: str = DEFAULT_PROFILE,
+          source: Any = None, where: str = "task") -> Dict[str, Any]:
+    if task in BUILDERS:
+        return BUILDERS[task](params)
+    from . import taskdesc
+    return taskdesc.build_params(describe_live(task, profile, source), params,
+                                 f"{where} {task}")
+
+
+def parse_any(params: Dict[str, Any]) -> Dict[str, Any]:
+    """A non-HTTP Task's export Parameters -> spec values, every cell kept as
+    `{mode: value}`, so the spec regenerates exactly what it was lifted from."""
+    def v(x):
+        if isinstance(x, dict) and "mode" in x and "value" in x:
+            return {x["mode"]: x["value"]} if len(x) == 2 else dict(x)
+        if isinstance(x, list):
+            return [v(i) for i in x]
+        if isinstance(x, dict):
+            return {k: v(i) for k, i in x.items()}
+        return x
+    return {k: v(x) for k, x in (params or {}).items()}

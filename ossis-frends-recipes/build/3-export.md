@@ -134,9 +134,10 @@ tool must not carry any Tenant's GUIDs.
 
 ## Scope
 
-Pick the supported task set by **corpus coverage, not by importance** — you need
-many real instances to check output against. With the public templates that
-means `Frends.HTTP.Request`, the only task with dozens of instances.
+Pick the task the skill carries by **corpus coverage, not by importance** — you
+need many real instances to check output against. With the public templates
+that means `Frends.HTTP.Request`, the only task with dozens of instances. Every
+other Task is read live (below).
 
 ### In scope with the public corpus
 
@@ -159,11 +160,43 @@ as one bounded construct; multiple Triggers; Manual Trigger parameters.
 
 These are rebuilt field for field from the reference export and its README.
 
+### Any other Task: read live, nothing bundled
+
+Only HTTP Request lives in the skill. Any other public Task is named in a spec
+by its id, with `source:` set to the source link on its docs.frends.com page.
+Its GUID, package version and `LinkedTasks` entry come from the target's export
+(`--tasks-from`); without one, refuse it by name. Its parameters are read at
+generation time from its C# source at that package version: shallow-clone the
+repository into a cache outside the skill, find the project whose
+`FrendsTaskMetadata.json` names the Task, and deepen the history only when the
+version is not the newest. Ship no index, no Task descriptions and no Task
+versions. Where the export holds a shape of the Task, its key set wins.
+
+What the public templates showed, and the reader must keep:
+- The export's `Parameters` has one key per Task method parameter
+  (`cancellationToken` is `null`), one `{mode, value}` cell per property, a
+  list for an array or `List<>` of a class, an object for a nested class. A
+  cell can carry an extra editor key (`disableWordWrap`); keep it.
+- Modes follow the C# type: `bool` toggle, enum select, integer types integer,
+  `string` text or its `DisplayFormat`, `byte[]` and other types csharp. Text,
+  JSON, XML and SQL are interchangeable text-type modes an author may switch.
+- Key order is not significant: Frends writes one Task's keys in more than one
+  order.
+- Parameters sometimes change between commits that carry the same version, and
+  packages have been built from either end. Read the newest commit of the
+  version and say so when its first commit differs.
+- A repository is not derivable from the package id (`Frends.CSV.*` lives in
+  `Frends.CSV2`), and a few Tasks' pages link no source: refuse those unless
+  the export holds a shape of them.
+- Check the reader against every Task instance in `FrendsTemplates` whenever it
+  changes: the key set read at each template's package version must match the
+  real shape wherever that version is in the repository history.
+
 ### Out of scope, and why
 
 | Excluded | Reason |
 |---|---|
-| Every Task but HTTP Request | No parameter schema without many real instances. The mechanism generalises; the schemas do not. HTTP Request is the one in the public templates. |
+| A bundled schema for any Task but HTTP Request | Nothing else ships. Other Tasks are named by id, bound from `--tasks-from`, and read live from their C# source (next section). |
 | Shared State operations other than `AddOrUpdate` | Only `AddOrUpdate` appears in the reference export. |
 | Environment variables (`#env`) closure | The templates are `#var`-only and the reference export has no populated `RequiredEnvironmentVariables`, so the list is left empty. `#env` references are allowed; `generate` prints every one it finds, because Frends does not check an empty list at deploy and a missing value shows up only at run time. |
 | Code Task in expression mode (`useStatementMode: false`) | No instance in the corpus or the reference export. Emit it if asked. |

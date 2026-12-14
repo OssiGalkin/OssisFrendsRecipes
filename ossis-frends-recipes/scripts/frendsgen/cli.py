@@ -40,9 +40,9 @@ def _generate(args) -> int:
         src = json.load(open(args.tasks_from, encoding="utf-8-sig"))
         profile = register_profile(src)
         if profile is None:
-            print(f"{args.tasks_from}: no supported task is linked in this "
-                  f"export, so it cannot supply task GUIDs. Export a Process "
-                  f"that uses the task(s) your spec needs.", file=sys.stderr)
+            print(f"{args.tasks_from}: no Task is linked in this export, so it "
+                  f"cannot supply task GUIDs. Export a Process that uses the "
+                  f"Task(s) your spec needs.", file=sys.stderr)
             return 2
     overrides = {}
     if args.graph_json is not None:
@@ -87,6 +87,9 @@ def _generate(args) -> int:
               f"{', '.join(u.split('/')[2] for u in used)}")
         print("           A task GUID is per-installation. This file will only "
               "bind in a tenant that has these ids (see --tasks-from).")
+    from .tasks import NOTES
+    for note in dict.fromkeys(NOTES):
+        print(f"  note   : {note}")
     envs = sorted(set(re.findall(r"#env\.[A-Za-z_]\w*\.[A-Za-z_]\w*", text)))
     if envs:
         print(f"  env    : {', '.join(envs)}")
@@ -214,9 +217,10 @@ def main(argv=None) -> int:
     g.add_argument("--tasks-from", metavar="EXPORT",
                    help="read task GUIDs from a Process or Template exported "
                         "from the TARGET tenant. A task GUID is "
-                        "per-installation: without this the file binds to the "
-                        "GUIDs of the public templates and will only import "
-                        "where those exist.")
+                        "per-installation: without this HTTP Request binds to "
+                        "the GUID of the public templates, and any other Task "
+                        "is refused. A shape of a Task in this export also "
+                        "fixes that Task's parameter keys.")
     g.add_argument("--target", choices=["legacy", "6.3"], default=None,
                    help="export form: legacy (5.7/6.0) or "
                         "6.3 (needed for every shape beyond the original scope); "

@@ -17,7 +17,7 @@ from collections import Counter, defaultdict
 
 from .validate import validate_process, processes_in, ERROR
 from .parse import lift_process, Unliftable
-from .tasks import BUILDERS, PARSERS, task_for_type_id
+from .tasks import BUILDERS, PARSERS, build, parse_any, task_for_type_id
 from .emit import emit
 from .tasks import PROFILES, register_profile
 from .ir import SpecError
@@ -45,12 +45,16 @@ def _entries(corpus):
 def _profile_of(p):
     """Which task-binding profile does this file use? A GUID is
     per-installation, so a file must be regenerated with its own."""
-    refs = {e.get("SelectedTypeId") for e in json.loads(p["ElementParameters"])}
+    refs = {e.get("SelectedTypeId") for e in json.loads(p["ElementParameters"])
+            if (e.get("SelectedTypeId") or "").startswith("/ProcessTask/")}
+    if not refs:
+        return "corpus"
+    best, score = "corpus", 0
     for name, prof in PROFILES.items():
-        if any(f"/ProcessTask/{b['guid']}/{b['version']}" in refs
-               for b in prof.values()):
-            return name
-    return "corpus"
+        have = {f"/ProcessTask/{b['guid']}/{b['version']}" for b in prof.values()}
+        if len(refs & have) > score:     # a file can use a Task its LinkedTasks omits
+            best, score = name, len(refs & have)
+    return best
 
 
 # --- loop 1 ----------------------------------------------------------------
@@ -77,7 +81,20 @@ def calibrate(corpus, verbose=False):
 # --- loop 2 ----------------------------------------------------------------
 
 def rebuild_params(corpus, verbose=False):
-    """Round-trip every supported-task instance through the IR and diff."""
+    """Round-trip every task instance through the IR and diff. Offline: a
+    non-HTTP Task rebuilds from its own shape in the file."""
+    old = os.environ.get("FRENDS_TASK_OFFLINE")
+    os.environ["FRENDS_TASK_OFFLINE"] = "1"
+    try:
+        return _rebuild_params(corpus, verbose)
+    finally:
+        if old is None:
+            os.environ.pop("FRENDS_TASK_OFFLINE", None)
+        else:
+            os.environ["FRENDS_TASK_OFFLINE"] = old
+
+
+def _rebuild_params(corpus, verbose=False):
     total = ok = 0
     bad = []
     for f, p, _, _form in _entries(corpus):
@@ -89,8 +106,11 @@ def rebuild_params(corpus, verbose=False):
             original = json.dumps(e["Parameters"], separators=(",", ":"),
                                   ensure_ascii=False)
             try:
-                rebuilt = json.dumps(BUILDERS[key](PARSERS[key](e["Parameters"])),
-                                     separators=(",", ":"), ensure_ascii=False)
+                if key in BUILDERS:
+                    built = BUILDERS[key](PARSERS[key](e["Parameters"]))
+                else:
+                    built = build(key, parse_any(e["Parameters"]), _profile_of(p))
+                rebuilt = json.dumps(built, separators=(",", ":"), ensure_ascii=False)
             except Exception as exc:
                 bad.append((f, e["Id"], f"{type(exc).__name__}: {exc}"))
                 continue
@@ -114,7 +134,20 @@ def _first_diff(a, b):
 # --- loop 3 ----------------------------------------------------------------
 
 def lift_and_regenerate(corpus, verbose=False):
-    """Lift whole Processes into the IR, regenerate, compare structure."""
+    """Lift whole Processes into the IR, regenerate, compare structure.
+    Offline: a non-HTTP Task regenerates from its own shape in the file."""
+    old = os.environ.get("FRENDS_TASK_OFFLINE")
+    os.environ["FRENDS_TASK_OFFLINE"] = "1"
+    try:
+        return _lift_and_regenerate(corpus, verbose)
+    finally:
+        if old is None:
+            os.environ.pop("FRENDS_TASK_OFFLINE", None)
+        else:
+            os.environ["FRENDS_TASK_OFFLINE"] = old
+
+
+def _lift_and_regenerate(corpus, verbose=False):
     lifted = failed = identical = 0
     reasons = Counter()
     mismatch = []

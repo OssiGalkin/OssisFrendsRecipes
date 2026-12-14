@@ -1,6 +1,6 @@
 # Ossi's Frends Recipes
 
-An AI skill for working with the [Frends](https://frends.com) iPaaS. Describe an integration in plain language and get back a Frends Process you can import into a Tenant. No MCP server or other connection required.
+An AI skill for working with the [Frends](https://frends.com) iPaaS. Describe an integration in plain language and get back a Frends Process you can import into a Tenant. No MCP server required; a Process that uses Tasks other than Frends.HTTP.Request needs access to their public source on GitHub.
 
 Personal project. Not a Frends product, and not supported by Frends.
 
@@ -41,7 +41,9 @@ Everything in the skill comes from the documentation at docs.frends.com, the pub
 
 **Processes:** Frends 6.3 Processes, including every shape, Trigger and reference (`#var`, `#env` and the rest).
 
-**Not supported:** Tasks other than Frends.HTTP.Request, Shared State operations other than AddOrUpdate, Promoted Values, and artifacts (text annotations, groups) in an importable Process. Other Tasks are the biggest gap: their parameters can't be written correctly without a real instance of each Task.
+**Tasks:** Frends.HTTP.Request is built in. Any other public Task is read from its C# source on GitHub when the Process is generated, and its GUID comes from an export of your Tenant (`--tasks-from`), since Task GUIDs differ between Tenants.
+
+**Not supported:** Shared State operations other than AddOrUpdate, Promoted Values, and artifacts (text annotations, groups) in an importable Process.
 
 **Diagrams:** every shape, laid out in the Frends house style. The conventions were measured from the public templates, because they aren't documented anywhere.
 

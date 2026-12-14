@@ -91,9 +91,9 @@ Processes compile to C#, and from 6.4 for **.NET 10 only**: 6.4 removed the Lega
 | AI Connector, agentic mode, MCP Trigger | `references/ai-connector.md` |
 | Process Instances, log levels and retention, Monitoring Rules, Dashboard, operating | `references/monitoring-operations.md` |
 | Agents, config files, Synchronize agents, deployment models, host requirements and connectivity, encryption, Certificate Management and ACME, updating and breaking changes, HA | `references/platform-internals.md` |
-| Finding Tasks, their docs and source | `references/tasks-catalog.md` |
+| Finding Tasks (MCP or llms.txt), their docs page and source link | `references/tasks-catalog.md` |
 | Templates, ProcessExport vs Template JSON, conversions | `references/templates-and-exports.md` |
-| Generating a Process export or a Frends-style BPMN diagram from a spec; drawing a picture of any export; the undocumented export/BPMN format facts | `references/process-generation.md` + `scripts/` |
+| Generating a Process export (HTTP Request built in; any other public Task read live from its source) or a Frends-style BPMN diagram from a spec; drawing a picture of any export; the undocumented export/BPMN format facts | `references/process-generation.md` + `scripts/` |
 
 **Optional companions.** `github.com/Frends-Product-Management/frends-claude-plugin` is Frends' Claude Code plugin for working on a Tenant through the Frends MCP server (find, diagnose, build and review drafts, run). `FrendsTaskSkills` in `github.com/FrendsPlatform/FrendsTasks` is an Agent Skill (`frends-task-creator`) for writing Custom Tasks from the official template. This skill works fully without either.
 

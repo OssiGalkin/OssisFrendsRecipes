@@ -14,7 +14,7 @@ from .ir import (Process, Trigger, Task, AssignVariable, CodeTask, Return,
                  CallSubprocess, InclusiveDecision, Branch, SharedState, Dmn,
                  DmnTable, AiConnector, Checkpoint, SignalResume,
                  ScheduledResume, WaitGate, SubprocessRef, UnhandledErrorCall)
-from .tasks import BUILDERS
+from .tasks import BUILDERS, is_task_id
 from .triggers import trigger_config, manual_parameter
 from .dmn import check_table
 
@@ -188,15 +188,22 @@ def _step_core(s: Any, where: str):
         if isinstance(body, str):
             body = {"type": body}
         ttype = body.get("type")
-        if ttype not in BUILDERS:
-            raise SpecError(f"{where}: unsupported task {ttype!r}. Supported: "
-                            f"{sorted(BUILDERS)}. Adding one needs a parameter "
-                            f"schema checked against real exports of that task.")
+        if ttype not in BUILDERS and not is_task_id(ttype or ""):
+            raise SpecError(f"{where}: unknown task {ttype!r}. Use `http_request`, "
+                            f"or any public Task by its id, e.g. "
+                            f"`Frends.SFTP.ReadFile` (its parameters are read from "
+                            f"its source when the file is generated).")
+        unknown = set(body) - {"type", "params", "source"}
+        if unknown:
+            raise SpecError(f"{where}: unknown task key(s) {sorted(unknown)}")
+        if body.get("source") and ttype in BUILDERS:
+            raise SpecError(f"{where}: `source` is for Tasks named by id, not {ttype}")
         retry = s.get("retry")
         if retry and not (1 <= int(retry) <= 10):
             raise SpecError(f"{where}: retry must be 1-10 (Frends caps retries "
                             f"at 10), got {retry}")
         return Task(task=ttype, params=body.get("params", s.get("params", {})),
+                    source=body.get("source"),
                     should_retry=bool(retry),
                     max_retry_count=int(retry) if retry else None, **common)
 

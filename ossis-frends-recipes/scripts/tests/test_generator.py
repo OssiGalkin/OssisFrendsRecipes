@@ -746,6 +746,141 @@ def test_result_of_a_branch_shape_after_the_join():
                     {"return": "#result[C]"}]))
 
 
+
+def _task_repo(d):
+    """A local git repo with one Task, Party.Demo.Run, at versions 1.0.0 and
+    1.1.0 (1.1.0 adds Options.Retries)."""
+    import subprocess
+    proj = os.path.join(d, "Party.Demo.Run", "Party.Demo.Run")
+    os.makedirs(os.path.join(proj, "Definitions"))
+    def w(rel, text):
+        open(os.path.join(proj, rel), "w").write(text)
+    def git(*a):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com"] + list(a),
+                       cwd=d, check=True, capture_output=True)
+    w("FrendsTaskMetadata.json", '{"Tasks":[{"TaskMethod":"Party.Demo.Run.Demo.Run"}]}')
+    w("Run.cs", """namespace Party.Demo.Run;
+public static class Demo
+{
+    /// <summary>x</summary>
+    public static Result Run([PropertyTab] Input input, [PropertyTab] Options options, CancellationToken cancellationToken)
+    { return null; }
+}""")
+    w("Definitions/Input.cs", """namespace Party.Demo.Run.Definitions;
+public class Input
+{
+    /// <summary>Where.</summary>
+    [DefaultValue("/in")]
+    [DisplayFormat(DataFormatString = "Text")]
+    public string Path { get; set; }
+    [DisplayFormat(DataFormatString = "Sql")]
+    public string Query { get; set; }
+    [DefaultValue(Mode.Fast)]
+    public Mode Mode { get; set; }
+    public Pair[] Pairs { get; set; } = Array.Empty<Pair>();
+    public byte[] Bytes { get; set; }
+}
+public enum Mode { Slow, Fast }
+public class Pair
+{
+    [DisplayFormat(DataFormatString = "Text")]
+    public string Name { get; set; }
+    public object Value { get; set; }
+}""")
+    w("Definitions/Options.cs", """namespace Party.Demo.Run.Definitions;
+public class Options
+{
+    [DefaultValue(true)]
+    public bool ThrowErrorOnFailure { get; set; } = true;
+}""")
+    w("Party.Demo.Run.csproj", "<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>")
+    git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "1.0.0")
+    w("Definitions/Options.cs", """namespace Party.Demo.Run.Definitions;
+public class Options
+{
+    [DefaultValue(true)]
+    public bool ThrowErrorOnFailure { get; set; } = true;
+    [DefaultValue(3)]
+    public int Retries { get; set; }
+}""")
+    w("Party.Demo.Run.csproj", "<Project><PropertyGroup><Version>1.1.0</Version></PropertyGroup></Project>")
+    git("add", "-A"); git("commit", "-q", "-m", "1.1.0")
+
+
+def _tenant_export(version, shape=None):
+    guid = "0a0b0c0d-0000-4000-8000-00000000abcd"
+    proc = {"UniqueIdentifier": "p1", "UsedTasksJson": json.dumps([f"/ProcessTask/{guid.upper()}/v2"]),
+            "ElementParameters": json.dumps(
+                [{"Id": "A", "Type": 1, "SelectedTypeId": f"/ProcessTask/{guid}/v2",
+                  "Parameters": shape}] if shape else [])}
+    return {"Processes": [proc], "LinkedTasks": {"p1": [{
+        "Id": guid, "PackageId": "Party.Demo.Run", "PackageVersion": version,
+        "Name": "Party.Demo.Run.Demo.Run(Input, Options, CancellationToken)",
+        "FrameworkIdentifier": ".NETCoreApp"}]}}
+
+
+def test_any_task_is_read_live_from_its_source():
+    """A non-HTTP Task: GUID and LinkedTasks entry from the target's export,
+    parameters from the Task's C# source at the export's version."""
+    import tempfile
+    from frendsgen import tasks
+    from frendsgen.tasks import register_profile, NOTES
+    with tempfile.TemporaryDirectory() as d:
+        os.environ["FRENDS_TASK_OFFLINE"] = "1"
+        try:
+            _task_repo(d)
+            step = {"task": {"type": "Party.Demo.Run", "source": d, "params": {
+                "input": {"Query": "SELECT 1", "Pairs": [{"Name": "a", "Value": {"csharp": "#var.x"}}]}}},
+                    "name": "Run demo"}
+            # no binding: refused by name, pointing at --tasks-from
+            refuses(_six([step, {"return": "1"}]), "--tasks-from")
+            prof = register_profile(_tenant_export("1.0.0"))
+            out = emit(load_spec(_six([step, {"return": "1"}])), profile=prof)
+            ep = [e for e in json.loads(out["process"]["ElementParameters"]) if e["Type"] == 1][0]
+            P = ep["Parameters"]
+            check(list(P) == ["input", "options", "cancellationToken"], f"groups: {list(P)}")
+            check(P["input"]["Path"] == {"mode": "text", "value": "/in"}, f"Path: {P['input']['Path']}")
+            check(P["input"]["Query"] == {"mode": "sql", "value": "SELECT 1"}, f"Query: {P['input']['Query']}")
+            check(P["input"]["Mode"] == {"mode": "select", "value": "Fast"}, f"Mode: {P['input']['Mode']}")
+            check(P["input"]["Bytes"]["mode"] == "csharp", "byte[] is an expression cell")
+            check(P["input"]["Pairs"] == [{"Name": {"mode": "text", "value": "a"},
+                                           "Value": {"mode": "csharp", "value": "#var.x"}}], f"Pairs: {P['input']['Pairs']}")
+            check(P["options"] == {"ThrowErrorOnFailure": {"mode": "toggle", "value": True}},
+                  f"1.0.0 options read at that version: {P['options']}")
+            check(P["cancellationToken"] is None, "cancellationToken")
+            check(ep["SelectedTypeId"] == "/ProcessTask/0a0b0c0d-0000-4000-8000-00000000abcd/v2", ep["SelectedTypeId"])
+            check(out["linked_tasks"][0]["Name"].startswith("Party.Demo.Run.Demo.Run("), "LinkedTasks entry repeated")
+            # at 1.1.0 the new option appears
+            prof2 = register_profile(_tenant_export("1.1.0"))
+            out2 = emit(load_spec(_six([step, {"return": "1"}])), profile=prof2)
+            P2 = [e for e in json.loads(out2["process"]["ElementParameters"]) if e["Type"] == 1][0]["Parameters"]
+            check(P2["options"].get("Retries") == {"mode": "integer", "value": 3}, f"1.1.0: {P2['options']}")
+            # a select value outside the enum, an unknown field
+            for params, needle in (({"input": {"Mode": "Medium"}}, "not one of"),
+                                   ({"input": {"Nope": "x"}}, "unknown field")):
+                bad = dict(step, task=dict(step["task"], params=params))
+                try:
+                    emit(load_spec(_six([bad, {"return": "1"}])), profile=prof)
+                    FAILURES.append(f"expected a refusal naming {needle!r}")
+                except SpecError as exc:
+                    check(needle in str(exc), f"refusal did not name {needle!r}: {exc}")
+            # a shape of the Task in the export fixes the key set
+            shape = {"input": {"Path": {"mode": "text", "value": "/other"}},
+                     "options": {"ThrowErrorOnFailure": {"mode": "toggle", "value": False}},
+                     "cancellationToken": None}
+            prof3 = register_profile(_tenant_export("1.0.0", shape))
+            tasks._DESCRIBED.clear()
+            out3 = emit(load_spec(_six([dict(step, task={"type": "Party.Demo.Run", "source": d}),
+                                        {"return": "1"}])), profile=prof3)
+            P3 = [e for e in json.loads(out3["process"]["ElementParameters"]) if e["Type"] == 1][0]["Parameters"]
+            check(list(P3["input"]) == ["Path"], f"export key set wins: {list(P3['input'])}")
+            check(P3["input"]["Path"]["value"] == "/in", "defaults still come from the source")
+            check(any("differ" in n for n in NOTES), "difference between source and export noted")
+        finally:
+            os.environ.pop("FRENDS_TASK_OFFLINE", None)
+            tasks._DESCRIBED.clear()
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:
