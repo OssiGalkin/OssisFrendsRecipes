@@ -881,6 +881,86 @@ def test_any_task_is_read_live_from_its_source():
             tasks._DESCRIBED.clear()
 
 
+
+def test_lift_refuses_what_it_cannot_represent():
+    """Parallel branches and merges across decisions are refused by name,
+    never dropped or duplicated."""
+    import re
+    from frendsgen.parse import lift_process, Unliftable
+    a = lambda n: {"assign": {"variable": n.lower(), "expression": "1"}, "name": n}
+
+    def refused(proc, needle):
+        try:
+            lift_process(proc)
+            FAILURES.append(f"lift accepted a Process with {needle}")
+        except Unliftable as exc:
+            check(needle in str(exc), f"lift refusal did not say {needle!r}: {exc}")
+
+    def second_flow(src_id, dst_id):
+        def edit(b):
+            flow = (f'<bpmn2:sequenceFlow id="Flow_extra" sourceRef="{src_id}" '
+                    f'targetRef="{dst_id}" />')
+            return b.replace("</bpmn2:process>", flow + "</bpmn2:process>")
+        return edit
+
+    # an inner start event with two flows: a parallel split inside a Foreach
+    out = emit(load_spec({"name": "W", "steps": [{"foreach": {
+        "name": "F", "in": "#var.x", "item": "i", "do": [a("A"), a("B")]}}]}))
+    eps = json.loads(out["process"]["ElementParameters"])
+    start = [e["Id"] for e in eps if e["Type"] == 13][0]
+    b_id = [e["Id"] for e in eps if e["Name"] == "B"][0]
+    refused(dict(out["process"], Bpmn=second_flow(start, b_id)(out["process"]["Bpmn"])),
+            "parallel branches")
+    # a Trigger with two flows
+    out2 = emit(load_spec({"name": "W", "steps": [a("A"), a("B")]}))
+    eps2 = json.loads(out2["process"]["ElementParameters"])
+    trig2 = [e["Id"] for e in eps2 if e["Type"] == 0][0]
+    b2 = [e["Id"] for e in eps2 if e["Name"] == "B"][0]
+    refused(dict(out2["process"], Bpmn=second_flow(trig2, b2)(out2["process"]["Bpmn"])),
+            "parallel branches")
+    # a branch of an inner decision that jumps into the other decision's branch
+    steps = [{"decision": {"name": "D1", "condition": "true",
+                           "then": [{"decision": {"name": "D2", "condition": "true",
+                                                  "then": [a("X"), {"return": "1"}],
+                                                  "else": [a("Y"), {"return": "2"}]}}],
+                           "else": [a("Z"), {"return": "3"}]}}]
+    out3 = emit(load_spec({"name": "W", "steps": steps}))
+    eps3 = {e["Name"]: e["Id"] for e in json.loads(out3["process"]["ElementParameters"]) if e["Name"]}
+    bp = out3["process"]["Bpmn"]
+    # Y's flow now goes to Z, the outer else-branch's shape
+    m = re.search(r'(<bpmn2:sequenceFlow [^>]*sourceRef="%s"[^>]*targetRef=")([^"]+)(")' % eps3["Y"], bp)
+    bp = bp[:m.start(2)] + eps3["Z"] + bp[m.end(2):]
+    refused(dict(out3["process"], Bpmn=bp), "reached from two branches")
+    # the unedited Processes still lift
+    lift_process(out["process"]); lift_process(out2["process"]); lift_process(out3["process"])
+
+
+def test_shared_state_read_and_legacy_target():
+    """TryGetValue as a public 5.7 template writes it; Shared State in the
+    legacy form, whose element is the same as 6.3.2's."""
+    out = emit(load_spec({"name": "S", "steps": [
+        {"shared_state": {"operation": "TryGetValue", "key": "previousSyncTime",
+                          "global": True}, "name": "Read"},
+        {"shared_state": {"key": "k", "value": "1", "ttl": "24", "ttl_multiplier": 3600},
+         "name": "Write"},
+        {"return": "#result[Read]"}]}))
+    eps = {e["Name"]: e for e in json.loads(out["process"]["ElementParameters"]) if e["Type"] == 20}
+    r = eps["Read"]
+    check(r["SelectedTypeId"] == "TryGetValue", r["SelectedTypeId"])
+    check(r["Parameters"] == {"keyExpression": {"mode": "text", "value": "previousSyncTime"},
+                              "valueExpression": {"mode": "csharp", "value": ""},
+                              "ttlValue": {"mode": "integer", "value": 60},
+                              "ttlMultiplier": 60, "throwIfFalse": False,
+                              "isGlobalScope": True}, f"TryGetValue: {r['Parameters']}")
+    check(eps["Write"]["Parameters"]["ttlValue"] == {"mode": "integer", "value": "24"},
+          f"ttl kept as written: {eps['Write']['Parameters']['ttlValue']}")
+    refuses({"name": "S", "steps": [{"shared_state": {"operation": "TryGetValue",
+                                                      "key": "k", "value": "1"}}]},
+            "takes no `value`")
+    refuses({"name": "S", "steps": [{"shared_state": {"operation": "TryAdd", "key": "k"}}]},
+            "TryAdd")
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

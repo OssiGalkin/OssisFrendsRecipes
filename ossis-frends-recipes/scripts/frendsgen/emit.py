@@ -276,7 +276,7 @@ def emit(proc: Process, seed: int = 0,
             element_parameters.append(_ep(n, t, {
                 "keyExpression": n.key.json(),
                 "valueExpression": n.value.json(),
-                "ttlValue": {"mode": "integer", "value": str(n.ttl_value)},
+                "ttlValue": {"mode": "integer", "value": n.ttl_value},
                 "ttlMultiplier": n.ttl_multiplier,
                 "throwIfFalse": n.throw_if_false,
                 "isGlobalScope": n.global_scope,

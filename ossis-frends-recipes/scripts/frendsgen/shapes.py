@@ -120,9 +120,10 @@ KIND_SIZE = {k: v[3] for k, v in KINDS.items() if v[3] != (0, 0)}
 KIND_PREFIX = {k: v[4] for k, v in KINDS.items()}
 
 # Kinds that need the 6.3 target: their serialised form comes only from the
-# 6.3.2 reference export.
+# 6.3.2 reference export. Shared State is not one: public 5.7 templates write
+# the same element, keys and size.
 KINDS_63 = {"wait_gate", "intermediate_return", "catch", "scope", "call_subprocess",
-            "inclusive", "shared_state", "dmn", "ai_connector", "checkpoint",
+            "inclusive", "dmn", "ai_connector", "checkpoint",
             "scheduled_resume", "signal_resume"}
 
 # Container loop-characteristics element, by Type. 53/53 Foreach, 8/8 While
