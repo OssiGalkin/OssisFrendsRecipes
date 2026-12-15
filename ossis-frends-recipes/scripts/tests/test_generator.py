@@ -368,9 +368,11 @@ def test_containers_carry_the_right_loop_element():
 import glob
 import os
 import yaml
+from frendsgen.tasks import task_for_type_id
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FIXTURES = [os.path.join(HERE, "..", "..", "assets", "fixtures", "shapes-6.3.json")]
+FIXTURES = [os.path.join(HERE, "..", "..", "assets", "fixtures", "shapes-6.3.json"),
+            os.path.join(HERE, "..", "..", "assets", "fixtures", "reference-6.4.json")]
 SUB = {"name": "S", "guid": "00000000-0000-4000-8000-000000000201",
        "parameters": ["input"]}
 
@@ -396,9 +398,17 @@ def _lift_emit(f):
     from frendsgen.tasks import register_profile
     doc = json.load(open(f, encoding="utf-8"))
     prof = register_profile(doc) or "corpus"
-    proc = lift_file(f)[0]
-    proc.unique_identifier = doc["Processes"][0]["UniqueIdentifier"]
-    return doc, process_export(proc, profile=prof)
+    old = os.environ.get("FRENDS_TASK_OFFLINE")
+    os.environ["FRENDS_TASK_OFFLINE"] = "1"    # a non-HTTP Task rebuilds from its shape
+    try:
+        proc = lift_file(f)[0]
+        proc.unique_identifier = doc["Processes"][0]["UniqueIdentifier"]
+        return doc, process_export(proc, profile=prof)
+    finally:
+        if old is None:
+            os.environ.pop("FRENDS_TASK_OFFLINE", None)
+        else:
+            os.environ["FRENDS_TASK_OFFLINE"] = old
 
 
 def test_fixtures_rebuild_shape_for_shape():
@@ -417,7 +427,7 @@ def test_fixtures_rebuild_shape_for_shape():
         a = {e["Id"]: norm(e) for e in json.loads(doc["Processes"][0]["ElementParameters"])}
         b = {e["Id"]: norm(e) for e in json.loads(out["Processes"][0]["ElementParameters"])}
         skip = {i for i, e in a.items() if e["Type"] in (22, 23)
-                or (e["Type"] == 1)}
+                or (e["Type"] == 1 and task_for_type_id(e["SelectedTypeId"]) == "http_request")}
         for i in a:
             if i in skip:
                 continue
@@ -430,7 +440,9 @@ def test_fixtures_rebuild_shape_for_shape():
         po, pg = doc["Processes"][0], out["Processes"][0]
         for k in ("TriggersJson", "ManualTriggerJson", "UsedSubprocessesJson",
                   "FrendsVersion", "ProcessExecutionVersion", "TargetFramework",
-                  "PreserveReferencesAtCheckpoint"):
+                  "PreserveReferencesAtCheckpoint", "RequiredEnvironmentVariables",
+                  "StaticRequiredEnvironmentVariables", "PromotedResultVariablesJson",
+                  "RequiredCertificates", "StaticRequiredCertificates"):
             check(po.get(k) == pg.get(k), f"{os.path.basename(f)}: {k} differs")
         check(doc["LinkedSubProcess"] == out["LinkedSubProcess"],
               f"{os.path.basename(f)}: LinkedSubProcess differs")
@@ -477,12 +489,22 @@ def test_fixtures_survive_the_spec_round_trip():
     """lift -> YAML spec -> load -> emit gives the same ElementParameters
     (as a multiset: regenerated ids are new)."""
     from frendsgen.parse import lift_file
+    from frendsgen.tasks import register_profile
     key = lambda e: json.dumps([e["Type"], e["Parameters"], e["SelectedTypeId"],
-                                e["Name"] or None, e["IsDefault"]], sort_keys=True)
-    for f in FIXTURES:
-        a = process_export(lift_file(f)[0])
-        y = to_yaml(despec(lift_file(f)[0]))
-        b = process_export(load_spec(yaml.safe_load(y)))
+                                e["Name"] or None, e["IsDefault"],
+                                e["PromoteResultAs"]], sort_keys=True)
+    os.environ["FRENDS_TASK_OFFLINE"] = "1"
+    try:
+        pairs = []
+        for f in FIXTURES:
+            prof = register_profile(json.load(open(f, encoding="utf-8"))) or "corpus"
+            a = process_export(lift_file(f)[0], profile=prof)
+            y = to_yaml(despec(lift_file(f)[0]))
+            b = process_export(load_spec(yaml.safe_load(y)), profile=prof)
+            pairs.append((f, a, b))
+    finally:
+        os.environ.pop("FRENDS_TASK_OFFLINE", None)
+    for f, a, b in pairs:
         ca = Counter(map(key, json.loads(a["Processes"][0]["ElementParameters"])))
         cb = Counter(map(key, json.loads(b["Processes"][0]["ElementParameters"])))
         check(ca == cb, f"{os.path.basename(f)}: spec round trip lost "
@@ -684,8 +706,8 @@ def test_generate_lists_env_references():
             rc = cli_main(["generate", src, "-o", out])
     text = buf.getvalue()
     check(rc == 0, f"generate failed: {text}")
-    check("#env.Api.BaseUrl, #env.Api.Path" in text,
-          f"env references not listed once each, sorted: {text}")
+    check("Api.BaseUrl, Api.Path" in text and "refuses the deploy" in text,
+          f"env references not listed once each: {text}")
 
 
 def test_shape_names_are_unique():
@@ -879,6 +901,134 @@ def test_any_task_is_read_live_from_its_source():
         finally:
             os.environ.pop("FRENDS_TASK_OFFLINE", None)
             tasks._DESCRIBED.clear()
+
+
+
+def test_lift_refuses_what_it_cannot_represent():
+    """Parallel branches and merges across decisions are refused by name,
+    never dropped or duplicated."""
+    import re
+    from frendsgen.parse import lift_process, Unliftable
+    a = lambda n: {"assign": {"variable": n.lower(), "expression": "1"}, "name": n}
+
+    def refused(proc, needle):
+        try:
+            lift_process(proc)
+            FAILURES.append(f"lift accepted a Process with {needle}")
+        except Unliftable as exc:
+            check(needle in str(exc), f"lift refusal did not say {needle!r}: {exc}")
+
+    def second_flow(src_id, dst_id):
+        def edit(b):
+            flow = (f'<bpmn2:sequenceFlow id="Flow_extra" sourceRef="{src_id}" '
+                    f'targetRef="{dst_id}" />')
+            return b.replace("</bpmn2:process>", flow + "</bpmn2:process>")
+        return edit
+
+    # an inner start event with two flows: a parallel split inside a Foreach
+    out = emit(load_spec({"name": "W", "steps": [{"foreach": {
+        "name": "F", "in": "#var.x", "item": "i", "do": [a("A"), a("B")]}}]}))
+    eps = json.loads(out["process"]["ElementParameters"])
+    start = [e["Id"] for e in eps if e["Type"] == 13][0]
+    b_id = [e["Id"] for e in eps if e["Name"] == "B"][0]
+    refused(dict(out["process"], Bpmn=second_flow(start, b_id)(out["process"]["Bpmn"])),
+            "parallel branches")
+    # a Trigger with two flows
+    out2 = emit(load_spec({"name": "W", "steps": [a("A"), a("B")]}))
+    eps2 = json.loads(out2["process"]["ElementParameters"])
+    trig2 = [e["Id"] for e in eps2 if e["Type"] == 0][0]
+    b2 = [e["Id"] for e in eps2 if e["Name"] == "B"][0]
+    refused(dict(out2["process"], Bpmn=second_flow(trig2, b2)(out2["process"]["Bpmn"])),
+            "parallel branches")
+    # a branch of an inner decision that jumps into the other decision's branch
+    steps = [{"decision": {"name": "D1", "condition": "true",
+                           "then": [{"decision": {"name": "D2", "condition": "true",
+                                                  "then": [a("X"), {"return": "1"}],
+                                                  "else": [a("Y"), {"return": "2"}]}}],
+                           "else": [a("Z"), {"return": "3"}]}}]
+    out3 = emit(load_spec({"name": "W", "steps": steps}))
+    eps3 = {e["Name"]: e["Id"] for e in json.loads(out3["process"]["ElementParameters"]) if e["Name"]}
+    bp = out3["process"]["Bpmn"]
+    # Y's flow now goes to Z, the outer else-branch's shape
+    m = re.search(r'(<bpmn2:sequenceFlow [^>]*sourceRef="%s"[^>]*targetRef=")([^"]+)(")' % eps3["Y"], bp)
+    bp = bp[:m.start(2)] + eps3["Z"] + bp[m.end(2):]
+    refused(dict(out3["process"], Bpmn=bp), "reached from two branches")
+    # the unedited Processes still lift
+    lift_process(out["process"]); lift_process(out2["process"]); lift_process(out3["process"])
+
+
+def test_shared_state_read_and_legacy_target():
+    """TryGetValue as a public 5.7 template writes it; Shared State in the
+    legacy form, whose element is the same as 6.3.2's."""
+    out = emit(load_spec({"name": "S", "steps": [
+        {"shared_state": {"operation": "TryGetValue", "key": "previousSyncTime",
+                          "global": True}, "name": "Read"},
+        {"shared_state": {"key": "k", "value": "1", "ttl": "24", "ttl_multiplier": 3600},
+         "name": "Write"},
+        {"return": "#result[Read]"}]}))
+    eps = {e["Name"]: e for e in json.loads(out["process"]["ElementParameters"]) if e["Type"] == 20}
+    r = eps["Read"]
+    check(r["SelectedTypeId"] == "TryGetValue", r["SelectedTypeId"])
+    check(r["Parameters"] == {"keyExpression": {"mode": "text", "value": "previousSyncTime"},
+                              "valueExpression": {"mode": "csharp", "value": ""},
+                              "ttlValue": {"mode": "integer", "value": 60},
+                              "ttlMultiplier": 60, "throwIfFalse": False,
+                              "isGlobalScope": True}, f"TryGetValue: {r['Parameters']}")
+    check(eps["Write"]["Parameters"]["ttlValue"] == {"mode": "integer", "value": "24"},
+          f"ttl kept as written: {eps['Write']['Parameters']['ttlValue']}")
+    refuses({"name": "S", "steps": [{"shared_state": {"operation": "TryGetValue",
+                                                      "key": "k", "value": "1"}}]},
+            "takes no `value`")
+    refuses({"name": "S", "steps": [{"shared_state": {"operation": "TryRemove", "key": "k"}}]},
+            "TryRemove")
+
+
+
+def test_tenant_export_items_6_4():
+    """Formats from a 6.4.0 export: RequiredEnvironmentVariables, promoted
+    values, TryAdd, the 6.4 envelope; #cert refused; AI model defaults."""
+    def proc(steps, **top):
+        doc = {"name": "R", "target": "6.4", "subprocesses": [SUB], "steps": steps}
+        doc.update(top)
+        return emit(load_spec(doc))["process"]
+    steps = [{"assign": {"variable": "a", "expression": '#env.Dyn["k"]'}, "name": "A",
+              "promote": "first"},
+             {"code": {"variable": "b", "expression": {"csharp": "{ return #env.G.n; }"},
+                       "statement_mode": True}, "name": "B", "promote": "second"},
+             {"call": {"subprocess": "S", "params": {"input": {"csharp": "#env.G.n"}}},
+              "name": "C", "promote": "third"},
+             {"shared_state": {"operation": "TryAdd", "key": "key", "value": "77", "ttl": 60},
+              "name": "Add"},
+             {"return": "1"}]
+    p = proc(steps)
+    check(p["RequiredEnvironmentVariables"] == ["Dyn", "G.n"], p["RequiredEnvironmentVariables"])
+    check(p["StaticRequiredEnvironmentVariables"] == ["Dyn", "G.n"], "static list")
+    check(p["PromotedResultVariablesJson"] == '["first","second","third"]',
+          p["PromotedResultVariablesJson"])
+    eps = {e["Name"]: e for e in json.loads(p["ElementParameters"])}
+    check(eps["A"]["PromoteResultAs"] == "first" and eps["C"]["PromoteResultAs"] == "third",
+          "PromoteResultAs on the shapes")
+    check(eps["Add"]["SelectedTypeId"] == "TryAdd" and
+          eps["Add"]["Parameters"]["ttlValue"] == {"mode": "integer", "value": 60}, "TryAdd")
+    check((p["FrendsVersion"], p["ProcessExecutionVersion"], p["TargetFramework"]) ==
+          ("6.4.0.1164", "6.4.8", "net10.0"), "6.4 envelope")
+    check(p["RequiredCertificates"] == [] and p["StaticRequiredCertificates"] == [],
+          "6.4 certificate lists")
+    p = proc(steps, required_env="none")
+    check(p["RequiredEnvironmentVariables"] == [], "required_env: none leaves it empty")
+    check("RequiredCertificates" not in emit(load_spec(_six([{"return": "1"}])))["process"],
+          "6.3 has no certificate lists")
+    refuses({"name": "R", "steps": [{"assign": {"variable": "a", "expression": "1"},
+                                     "promote": "x"}, {"return": "1"}]}, "6.3 or 6.4 target")
+    refuses(_six([{"decision": {"condition": "true", "then": [], "else": []},
+                   "promote": "x"}, {"return": "1"}]), "promote")
+    refuses(_six([{"assign": {"variable": "a", "expression": "#cert.partner.thumbprint"}},
+                  {"return": "1"}]), "#cert")
+    refuses(_six([{"return": "1"}], required_env="sometimes"), "required_env")
+    ai = load_spec(_six([{"ai_connector": {"params": {"useNativeAiMode": {"mode": "toggle", "value": True}},
+                                           "user_prompt": "hi"}}, {"return": "1"}]))
+    model = [n for n in ai.body if n.kind == "ai_connector"][0].params["modelName"]
+    check(model == "00000000-0000-0000-0000-000000000000", f"default model {model}")
 
 
 def main():

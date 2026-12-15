@@ -18,6 +18,7 @@ from .ir import (Process, Trigger, Task, AssignVariable, CodeTask, Return,
                  ScheduledResume, WaitGate, SubprocessRef, UnhandledErrorCall)
 from .tasks import PARSERS, parse_any, task_for_type_id, register_profile
 from .dmn import parse_dmn
+from .spec import SHARED_STATE_OPS
 
 
 class Unliftable(Exception):
@@ -40,6 +41,8 @@ def _target_of(proc) -> str:
         major, minor = (int(x) for x in v.split(".")[:2])
     except ValueError:
         return "legacy"
+    if (major, minor) >= (6, 4):
+        return "6.4"
     return "6.3" if (major, minor) >= (6, 3) else "legacy"
 
 
@@ -112,6 +115,10 @@ def lift_process(proc: Dict[str, Any],
         triggers.append(tr)
     if not triggers:
         raise Unliftable("no Trigger")
+    for t in trig_ids:
+        if len(succ.get(t, [])) > 1:
+            raise Unliftable(f"{t}: {len(succ[t])} flows out of a Trigger: parallel "
+                             f"branches are not supported")
     firsts = {target[succ[t][0]] for t in trig_ids if succ.get(t)}
     if len(firsts) != 1:
         raise Unliftable(f"Triggers lead to {len(firsts)} different first shapes")
@@ -125,6 +132,10 @@ def lift_process(proc: Dict[str, Any],
             name = el.get("name") or name
         common = dict(name=name, description=e.get("Description"),
                       should_not_log_result=e.get("ShouldNotLogResult"), bid=nid)
+        if e.get("PromoteResultAs") is not None:
+            if t not in (1, 12, 7):
+                raise Unliftable(f"{nid}: a promoted value on Type {t} is not supported")
+            common["promote"] = e["PromoteResultAs"]
         if t == 1:
             key = task_for_type_id(e["SelectedTypeId"])
             if key is None:
@@ -177,12 +188,12 @@ def lift_process(proc: Dict[str, Any],
             return CallSubprocess(subprocess=sub_key(e["SelectedTypeId"]),
                                   params=cells(P, nid), **common)
         if t == 20:
-            if e["SelectedTypeId"] != "AddOrUpdate":
+            if e["SelectedTypeId"] not in SHARED_STATE_OPS:
                 raise Unliftable(f"Shared State {e['SelectedTypeId']} is not supported")
-            return SharedState(operation="AddOrUpdate",
+            return SharedState(operation=e["SelectedTypeId"],
                                key=_val(P["keyExpression"], nid),
                                value=_val(P["valueExpression"], nid),
-                               ttl_value=str(P["ttlValue"]["value"]),
+                               ttl_value=P["ttlValue"]["value"],
                                ttl_multiplier=int(P["ttlMultiplier"]),
                                throw_if_false=bool(P["throwIfFalse"]),
                                global_scope=bool(P["isGlobalScope"]), **common)
@@ -211,7 +222,11 @@ def lift_process(proc: Dict[str, Any],
         if len(starts) != 1:
             raise Unliftable(f"{container_id}: {len(starts)} inner start events")
         inner_ids[container_id] = starts[0]
-        return target[succ[starts[0]][0]]
+        outs = succ.get(starts[0], [])
+        if len(outs) != 1:
+            raise Unliftable(f"{container_id}: {len(outs)} flows out of its start "
+                             f"event: parallel branches are not supported")
+        return target[outs[0]]
 
     def keep_inner(n):
         if n.bid in inner_ids:
@@ -253,6 +268,12 @@ def lift_process(proc: Dict[str, Any],
         out = []
         cur = start
         while cur is not None and cur != stop:
+            if cur in placed:
+                raise Unliftable(
+                    f"{cur}: reached from two branches that do not belong to one "
+                    f"decision. A branch can only merge back at the step after its "
+                    f"own decision")
+            placed.add(cur)
             e = eps[cur]
             if e["Type"] == 2:
                 outs = succ.get(cur, [])
@@ -330,9 +351,12 @@ def lift_process(proc: Dict[str, Any],
                 break
             if len(outs) > 1:
                 raise Unliftable(f"{cur}: {len(outs)} outgoing flows from a "
-                                 f"non-gateway shape")
+                                 f"non-gateway shape: parallel branches are not "
+                                 f"supported")
             cur = target[outs[0]]
         return out
+
+    placed = set()
 
     def _reach(nid: Optional[str]):
         seen, stack = [], [nid]
@@ -372,7 +396,7 @@ def lift_process(proc: Dict[str, Any],
             raise Unliftable(f"{e['Id']}: Type {e['Type']} entry with no element")
 
     target_form = _target_of(proc)
-    if target_form != "6.3" and (len(triggers) > 1 or triggers[0].trigger_type
+    if target_form not in ("6.3", "6.4") and (len(triggers) > 1 or triggers[0].trigger_type
                                  != "ManualTrigger"):
         raise Unliftable("only the Manual Trigger exists in the legacy form")
     return Process(name=proc["Name"], description=proc.get("Description") or "",
