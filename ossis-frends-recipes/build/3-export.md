@@ -51,7 +51,10 @@ differently. Do not rebuild for the prompt's sake.
   Triggers, scrubbed of tenant identifiers (one placeholder per original
   GUID). The fixtures README describes in words what it does not place: Catch
   on a Call Subprocess, the unhandled-error Subprocess, the Scheduled Resume
-  loop and the Service Bus Trigger. Together they are the answer key
+  loop and the Service Bus Trigger. A second scrubbed export,
+  `assets/fixtures/reference-6.4.json` from a 6.4.0 Tenant, settles
+  `RequiredEnvironmentVariables`, promoted values, Shared State `TryAdd`, the
+  6.4 envelope and its certificate lists (fixtures README). Together they are the answer key
   for every construct beyond the public corpus: rebuild each shape's
   `ElementParameters` entry from them by Id, as the corpus is the answer key
   for HTTP Request. When the Frends version moves, ask for a new set built the
@@ -160,6 +163,30 @@ as one bounded construct; multiple Triggers; Manual Trigger parameters.
 
 These are rebuilt field for field from the reference export and its README.
 
+### Formats from the 6.4.0 reference export
+
+- **`target: "6.4"`** writes the 6.4.0 envelope (`FrendsVersion` 6.4.0.1164,
+  `ProcessExecutionVersion` 6.4.8, `net10.0`) plus empty
+  `StaticRequiredCertificates` / `RequiredCertificates`. Shapes are written as
+  for 6.3.
+- **`RequiredEnvironmentVariables`** (and the identical
+  `StaticRequiredEnvironmentVariables`) on the 6.3 and 6.4 targets: every
+  `#env` reference in `ElementParameters` and `TriggersJson`, in order of
+  first appearance, `Group.Name` for a named variable and the whole `Group`
+  for dynamic access. A filled list makes Frends refuse the deploy until each
+  has a value; an empty one lets the deploy through and a missing value fails
+  at run time, which can be useful when a Process is deployed ahead of its
+  configuration. So the spec chooses: `required_env: auto` (default) or `none`.
+  The legacy form keeps the list empty.
+- **Promoted values:** `promote: <name>` on a Task, an Assign Variable, a Code
+  Task or a Call Subprocess (6.3/6.4 targets) sets `PromoteResultAs`;
+  `PromotedResultVariablesJson` lists the names in element order. An empty
+  name promotes nothing.
+- **AI model:** a Tenant value. The generated default is the all-zero GUID,
+  standing for "GPT - General", and `generate` says to choose the model in the
+  Tenant; the export names models only by GUID, so nothing in a shape's name
+  tells which model it is.
+
 ### Any other Task: read live, nothing bundled
 
 Only HTTP Request lives in the skill. Any other public Task is named in a spec
@@ -197,11 +224,10 @@ What the public templates showed, and the reader must keep:
 | Excluded | Reason |
 |---|---|
 | A bundled schema for any Task but HTTP Request | Nothing else ships. Other Tasks are named by id, bound from `--tasks-from`, and read live from their C# source (next section). |
-| Shared State operations other than `AddOrUpdate` and `TryGetValue` | `AddOrUpdate` appears in the reference export and in public 5.7 templates, which write the same element, keys and size, so Shared State is in both forms; `TryGetValue` appears in a public 5.7 template (empty `valueExpression`, `ttlValue` written as a number). No other operation has an instance. |
-| Environment variables (`#env`) closure | The templates are `#var`-only and the reference export has no populated `RequiredEnvironmentVariables`, so the list is left empty. `#env` references are allowed; `generate` prints every one it finds, because Frends does not check an empty list at deploy and a missing value shows up only at run time. |
+| Shared State operations other than `AddOrUpdate`, `TryGetValue` and `TryAdd` | `AddOrUpdate` appears in the reference export and in public 5.7 templates, which write the same element, keys and size, so Shared State is in both forms; `TryGetValue` appears in a public 5.7 template (empty `valueExpression`, `ttlValue` written as a number). `TryAdd` appears in the 6.4.0 export with AddOrUpdate's keys. No other operation has an instance. |
+| Certificates (`#cert`, `RequiredCertificates`) | No export shows a filled certificate list; a spec with `#cert` is refused. The 6.4 target writes both lists empty, as the 6.4.0 export does. |
 | Code Task in expression mode (`useStatementMode: false`) | No instance in the corpus or the reference export. Emit it if asked. |
 | Artifacts in an importable file | No runtime behaviour. The diagram side draws them. |
-| Promoted result values | `PromotedResultVariablesJson` is never exercised. |
 | Arbitrary flow graphs | The IR is a tree of sequences plus two fixed attachments (Catch, Intermediate Return) and one fixed cycle (the Checkpoint / Scheduled Resume loop). Merges anywhere other than the step after a decision are unsupported, and so are parallel branches (several flows out of a non-gateway shape). `lift` must refuse both by name; it must never follow one flow and drop the other, or copy a shared tail into two branches. |
 | A Catch on a Foreach or While, or a Catch handler of more than one shape | A Foreach or While cannot have a Catch. The docs allow exactly one shape after a Catch, so a decision or `wait_until` cannot be the handler (use a Scope). |
 | Catch and Intermediate Return on the same shape | The Task reference allows one flow out "with optionally an Intermediate Return or Catch" in addition. |

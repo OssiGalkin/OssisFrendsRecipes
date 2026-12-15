@@ -296,7 +296,7 @@ def describe_live(task: str, profile: str, source: Any = None):
                      f"({r['commit'][:7]})")
         if r["note"]:
             NOTES.append(r["note"])
-        if r.get("first_files") and not inst:
+        if r.get("first_files") and inst is None:
             first = taskdesc.describe(r["first_files"], r["task_method"])
             if taskdesc.shape(first) != taskdesc.shape(desc):
                 NOTES.append(
@@ -305,14 +305,14 @@ def describe_live(task: str, profile: str, source: Any = None):
                     f"refused, pass --tasks-from an export holding a shape of "
                     f"this Task: its key set then wins.")
     except SpecError as exc:
-        if not inst:
+        if inst is None:
             raise SpecError(
                 f"{task}: its source could not be read ({exc}). Give the source "
                 f"link from the Task's page on docs.frends.com as `source:` on the "
                 f"step, or pass --tasks-from an export that holds a shape of it.")
         NOTES.append(f"{task}: source not read ({exc}); using the key set of its "
                      f"shape in the --tasks-from export, with empty defaults.")
-    if inst:
+    if inst is not None:
         desc, note = taskdesc.merge_instance(desc, inst)
         if note:
             NOTES.append(f"{task}: {note}")

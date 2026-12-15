@@ -7,7 +7,7 @@ coloured shape and the `#trigger`/`#process` reference list.
 
 Scrubbed before committing: Tenant GUIDs (Process, Subprocess, Task, AI model)
 are replaced by `00000000-0000-4000-8000-...` placeholders, one per original
-GUID; names, the author, routes and dates are neutral. Nothing else was
+GUID (the AI model by the all-zero GUID, the generator's default model); names, the author, routes and dates are neutral. Nothing else was
 changed, so the file is still Frends' own output and the validator must report
 nothing on it.
 
@@ -43,3 +43,27 @@ These are written the way the Frends 6.3.2 editor writes them:
   `messagePrefetchCount`, `consumeMessageImmediately`, `reply`, `replyErrors`,
   `replyTo`, `retryMessageProcessingIfExceptionThrown`. With the eleven in the
   export, that makes all twelve Triggers.
+
+# Reference export, Frends 6.4.0
+
+`reference-6.4.json`: one ProcessExport from a Frends 6.4.0 Tenant
+(`FrendsVersion` 6.4.0.1164, `ProcessExecutionVersion` 6.4.8, `net10.0`), made
+to settle formats the 6.3.2 export does not show:
+
+- `RequiredEnvironmentVariables` and `StaticRequiredEnvironmentVariables`
+  filled: `Group.Name` for `#env.Group.Name`, the whole `Group` for dynamic
+  access (`#env.Group["key"]`).
+- Promoted values: `PromoteResultAs` on a Task, two Type 12 shapes and a Call
+  Subprocess, listed in `PromotedResultVariablesJson`; `PromoteResultAs: ""`
+  promotes nothing and is not listed.
+- Shared State `TryAdd`.
+- Two AI Connectors with different models.
+- The 6.4 envelope: `StaticRequiredCertificates` and `RequiredCertificates`
+  (empty: nothing uses `#cert`).
+
+Scrubbed the same way as the 6.3.2 file: the author is `user@example.com`;
+the Process, Task, Subprocess and second AI model GUIDs are
+`00000000-0000-4000-8000-00000000064x` placeholders and the first AI model the
+all-zero GUID; the Process, Subprocess and Environment Variable group names
+are neutral, and `AssemblyName` and `PackageId` follow the new names. Nothing
+else was changed.
