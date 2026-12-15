@@ -16,7 +16,7 @@ from .ir import (Process, Trigger, Task, AssignVariable, CodeTask, Return,
                  Scope, Catch, IntermediateReturn, CallSubprocess, InclusiveDecision,
                  Branch, SharedState, Dmn, AiConnector, Checkpoint, SignalResume,
                  ScheduledResume, WaitGate, SubprocessRef, UnhandledErrorCall)
-from .tasks import PARSERS, task_for_type_id, register_profile
+from .tasks import PARSERS, parse_any, task_for_type_id, register_profile
 from .dmn import parse_dmn
 
 
@@ -129,7 +129,8 @@ def lift_process(proc: Dict[str, Any],
             key = task_for_type_id(e["SelectedTypeId"])
             if key is None:
                 raise Unliftable(f"unsupported task {e['SelectedTypeId']}")
-            return Task(task=key, params=PARSERS[key](P),
+            return Task(task=key, params=(PARSERS[key] if key in PARSERS
+                                          else parse_any)(P),
                         should_retry=bool(e.get("ShouldRetry")),
                         max_retry_count=e.get("MaxRetryCount"), **common)
         if t == 12:

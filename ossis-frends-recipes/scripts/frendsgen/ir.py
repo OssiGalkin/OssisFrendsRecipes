@@ -96,6 +96,7 @@ class InnerStart(Node):
 class Task(Node):
     task: str = ""                   # logical task key, e.g. "http_request"
     params: Dict[str, Any] = field(default_factory=dict)
+    source: Optional[str] = None     # a non-HTTP Task's source link or local clone
     should_retry: bool = False
     max_retry_count: Optional[int] = None
     kind = "task"

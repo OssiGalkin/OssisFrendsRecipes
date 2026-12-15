@@ -19,7 +19,9 @@ Run everything from `scripts/` (a read-only skill directory is fine; write outpu
 
 **Importable export, `target: "6.3"`** — everything above plus every other documented shape and all twelve Triggers: Scope; Catch; Intermediate Return; Call Subprocess; Subprocess to call on unhandled error; Inclusive Decision; Shared State `AddOrUpdate`; DMN Task; AI Connector; Checkpoint; Signal Resume; the Checkpoint / Scheduled Resume wait loop; several Triggers on one Process; Manual Trigger parameters. Each is rebuilt field for field from a reference export made in the Frends 6.3.2 Process Editor (`assets/fixtures/`), and lifting that export and regenerating it reproduces every shape entry by Id. Four constructs are not in the export and follow the fixtures README's description instead: Catch on a Call Subprocess, the unhandled-error Subprocess, the Scheduled Resume loop and the Service Bus Trigger. The queue and hub Triggers need real connection settings (broker address, connection string) before they activate.
 
-Still refused by name: other Tasks (their parameter schemas need real instances), other Shared State operations, a filled `RequiredEnvironmentVariables` list (`generate` prints the `#env` references instead), promoted values, artifacts in an importable file, arbitrary graphs. HTTP Request is the one in the public templates, with its parameter set and GUID.
+**Any other public Task** (both forms) is named by its id and read live from its source; see *Tasks other than HTTP Request* below.
+
+Still refused by name: other Shared State operations, a filled `RequiredEnvironmentVariables` list (`generate` prints the `#env` references instead), promoted values, artifacts in an importable file, arbitrary graphs. HTTP Request is the one Task the skill carries, with its parameter set and the public templates' GUID.
 
 **Diagram only (`diagram.generate`)** — the full vocabulary: `trigger`, `scope_trigger`, `task`, `assign_variable`, `code_task`, `shared_state_task`, `call_subprocess`, `dmn_task`, `ai_connector`, `decision`, `inclusive_decision`, `return`, `throw`, `intermediate_return`, `scope`, `foreach`, `while`, `catch`, `checkpoint`, `signal_resume`, `scheduled_resume`; plus `artifacts` (`text_annotation`, `data_object_reference`, `data_store_reference`, `group`) and a per-node `color`. Arbitrary flow graphs, cycles included.
 
@@ -65,6 +67,29 @@ steps:
 - A sequence that does not end in `return`/`throw` gets a `return: #result` appended. Container bodies get their inner start event automatically.
 - `http_request` params: `method`, `url`, `message`, `result_method`, `headers: [{name, value}]`, `authentication`, `username`, `password`, `token`, `timeout_seconds`, `follow_redirects`, `throw_on_error`, `allow_invalid_certificate`, `allow_invalid_charset`, `automatic_cookie_handling`, and the `certificate_*` fields (`tasks.py`).
 - Pin `unique_identifier` only when you mean to overwrite that Process; otherwise every run gets a new GUID.
+
+### Tasks other than HTTP Request
+
+Nothing about them ships with the skill. Name the Task by its id and give its source:
+
+```yaml
+- task:
+    type: Frends.SFTP.ReadFile
+    source: https://github.com/FrendsPlatform/Frends.SFTP/tree/main/Frends.SFTP.ReadFile
+    params:
+      input: {Path: /in/orders.csv}
+      connection: {Address: "#env.Sftp.Host", Username: "#env.Sftp.User", Password: {csharp: "#env.Sftp.Password"}}
+  name: Read orders
+```
+
+- **Finding the Task.** Through the Frends MCP server when one is connected; otherwise `https://docs.frends.com/llms.txt` lists every Task system and method. The Task's page (`/tasks/tasks/<system>/<method>.md`) gives its parameters, version and changelog, and links its source: that link is `source`. Package names do not map cleanly to repositories (`Frends.CSV.ConvertToJSON` lives in `Frends.CSV2`), so pass the link; without one the generator tries `FrendsPlatform/Frends.<System>`. A local clone's path also works.
+- **Binding.** A Task's GUID is per Tenant, so a Task named by id needs `--tasks-from <an export from the target Tenant of a Process that uses it>`. The export supplies the GUID, the package version and the `LinkedTasks` entry, repeated verbatim; without it the Task is refused by name.
+- **Parameters.** `generate` shallow-clones the repository into a cache outside the skill (`$FRENDS_TASK_CACHE`, default `~/.cache/frends-task-source`), finds the project whose `FrendsTaskMetadata.json` names the Task, and reads its C# at the export's package version (the history is deepened only when that is not the newest). `params` groups follow the Task method's parameters (`input`, `connection`, `options`, …) and fields its property names. Each field takes a value in its default mode, `{<mode>: value}` or `{mode:, value:}`; a list field takes a list of rows. Unknown fields and enum values outside the enum are refused. Unset fields get the source's `[DefaultValue]`.
+- **Modes from the source:** `bool` → `toggle`, enum → `select`, integer types → `integer`, `string` → `text` or its `[DisplayFormat]` (`Json` → `json`, `Xml` → `xml`, `Sql` → `sql`, `Expression` → `csharp`), an array or `List<>` of a class → a list of rows, `byte[]` and other types → `csharp`. Key order is not significant: Frends itself writes one Task's keys in more than one order.
+- **When the export holds a shape of the Task,** that shape's key set wins over the source; modes and defaults still come from the source, and `generate` notes any field the two disagree on.
+- **Notes `generate` prints:** where and at which version and commit the parameters were read; a version missing from the history (the newest is read instead); and a version whose parameters changed between its first and last commit without a version bump. Packages have been built from either end, so in that case an export holding a shape of the Task settles it.
+- `FRENDS_TASK_OFFLINE=1` forbids network access: then only the cache, a local clone or a shape in the `--tasks-from` export can describe a Task.
+- `lift` carries a non-HTTP Task's parameters cell by cell, so a lifted spec regenerates them as they were.
 
 ### 6.3 additions (`target: "6.3"`; `assets/examples/all-shapes-6.3.yaml` uses every one)
 

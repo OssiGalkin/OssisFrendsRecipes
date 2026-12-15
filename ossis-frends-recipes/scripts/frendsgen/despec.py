@@ -136,6 +136,8 @@ def _step_core(n: Node) -> Dict[str, Any]:
 
     if n.kind == "task":
         d: Dict[str, Any] = {"task": {"type": n.task, "params": n.params}}
+        if n.source:
+            d["task"]["source"] = n.source
         if n.should_retry:
             d["retry"] = n.max_retry_count
         return _named(d, n)

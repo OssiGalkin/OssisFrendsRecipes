@@ -18,7 +18,7 @@ from .ir import Process, Node, Flow, SpecError, CONTAINER_KINDS, Val
 from .plan import Plan, build_plan
 from .shapes import (KINDS, KIND_TYPE, CONTAINER_LOOP, EP_KEYS, KINDS_63,
                      ELEMENTLESS)
-from .tasks import BUILDERS, binding, DEFAULT_PROFILE
+from .tasks import binding, build as build_task, DEFAULT_PROFILE
 from .dmn import build_dmn
 
 # Envelope values, per target. "legacy" is the 5.7/6.0 form every import test
@@ -194,14 +194,10 @@ def emit(proc: Process, seed: int = 0,
             element_parameters.append(_ep(n, t, {}, SelectedTypeId="", Name=None))
 
         elif n.kind == "task":
-            if n.task not in BUILDERS:
-                raise SpecError(
-                    f"unsupported task {n.task!r}. Supported: {sorted(BUILDERS)}. "
-                    f"Adding one requires a parameter schema checked against real "
-                    f"exports of that task.")
             meta = binding(n.task, profile)
             element_parameters.append(_ep(
-                n, t, BUILDERS[n.task](n.params),
+                n, t, build_task(n.task, n.params, profile, n.source,
+                                 n.name or n.bid),
                 SelectedTypeId=meta["selected_type_id"],
                 ShouldRetry=bool(n.should_retry),
                 MaxRetryCount=n.max_retry_count if n.should_retry else None))

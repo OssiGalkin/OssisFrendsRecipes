@@ -1,12 +1,18 @@
 # Finding and Using Existing Tasks
 
-Built for Frends 6.3.x from: `https://docs.frends.com/llms.txt` (## Tasks section), `/reference/shapes/activity-shapes/task.md`, `/tasks/task-guides/creating-custom-tasks`, `/management-and-operations/task-management` and `/docs/frends-6.2.0/frends-development/integrations/connectors` (search excerpts).
+Built for Frends 6.4.x from: `/tasks/tasks/http/request.md`, `https://docs.frends.com/llms.txt` (## Tasks section), `/reference/shapes/activity-shapes/task.md`, `/tasks/task-guides/creating-custom-tasks`, `/management-and-operations/task-management` and `/docs/frends-6.2.0/frends-development/integrations/connectors` (search excerpts).
 
 ## Where Task documentation lives
 
 1. **`https://docs.frends.com/tasks/`** — one page per system and one per method: `/tasks/tasks/<system>/<method>.md`, e.g. `/tasks/tasks/http/request.md`, `/tasks/tasks/sftp/uploadfiles.md`, `/tasks/tasks/microsoft-sql-server/executequery.md`. llms.txt lists every system and method under "## Tasks".
 2. **`https://tasks.frends.com`** — the Task Portal. Get Task information from docs.frends.com/tasks, not from the portal.
-3. **Source**: `https://github.com/FrendsPlatform/Frends.<Package>` (e.g. `Frends.File`). The Task page states all official Tasks are open source; the source is the ground truth for parameter classes and behaviour. `CommunityHiQ` repos are legacy community Tasks.
+3. **Source**: each Task's docs page links its repository folder, e.g. `https://github.com/FrendsPlatform/Frends.HTTP/tree/main/Frends.HTTP.Request`. Follow that link: repository names do not follow package ids (`Frends.CSV.ConvertToJSON` is in `Frends.CSV2`). The Task page states all official Tasks are open source; the source is the ground truth for parameter classes and behaviour. `CommunityHiQ` repos are legacy community Tasks.
+
+## Finding the Task for a job
+
+1. With a Frends MCP server connected, ask it; otherwise read the "## Tasks" section of `https://docs.frends.com/llms.txt`, which lists every system and method.
+2. Read the Task's page (append `.md`): parameters by tab with types, defaults and allowed values, the result, the version and its changelog, and the source link.
+3. Generating a Process with it: name the Task by id and pass that source link (`references/process-generation.md`, *Tasks other than HTTP Request*). The generator reads the C# source live; nothing about Tasks other than HTTP Request ships with this skill.
 
 ## Choosing
 
