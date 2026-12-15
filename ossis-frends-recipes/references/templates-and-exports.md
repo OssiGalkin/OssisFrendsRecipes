@@ -104,4 +104,6 @@ So the Template → ProcessExport conversion above needs three more steps than t
 
 ## Working with exports as an assistant
 
+Before reviewing an export the user pastes or attaches, remind them once that a Tenant export can carry their organisation's data (names, URLs, Environment Variable names, values in parameters) and ask whether they may share it with an AI tool, unless they have already said so. Then review.
+
 Focus on `ElementParameters`, `TriggersJson`, `UsedTasksJson`, `ProcessVariablesJson`, `RequiredEnvironmentVariables` — that's where the reviewable substance is (parameters, expressions, variable and reference usage). **Do not hand-write or hand-edit the `Bpmn` XML field**: LLMs handle BPMN XML poorly, and the functionality lives in the parameters anyway. To see an export, draw it (`scripts/`: `python3 -m frendsgen picture export.json`). To produce one, generate it from a spec — see `process-generation.md`. For a structural change to an existing Process outside the generator's scope, describe the shape-level change for the user to make in the Process Editor.

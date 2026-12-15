@@ -103,8 +103,9 @@ def _collect(plan: Plan, seq: List[Node], parent: Optional[Node], ids: _Ids):
             if n.kind not in CATCH_HOSTS:
                 raise SpecError(
                     f"{n.kind} {n.name!r}: a Catch can guard a Task, a Scope or "
-                    f"a Call Subprocess, not a Foreach or While; "
-                    f"wrap the loop in a Scope and put the Catch on the Scope.")
+                    f"a Call Subprocess. The Process Editor does not allow one on "
+                    f"a Foreach or While; wrap the loop in a Scope and put the "
+                    f"Catch on the Scope.")
             if n.catch.handler is None:
                 raise SpecError(f"{n.name!r}: on_error needs exactly one handler shape")
             if n.catch.handler.terminal:

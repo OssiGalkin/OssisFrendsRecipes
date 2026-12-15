@@ -131,6 +131,10 @@ fetching guidance.
    which level log levels are set, and how long Process Instances are retained:
    the default and where it is set.
 
+   In `references/templates-and-exports.md`, the assistant section opens with a
+   one-time reminder that a pasted Tenant export can carry the organisation's
+   data, and asks whether it may be shared with an AI tool before reviewing.
+
    Write `references/process-building.md` for the parts of building a Process
    that do not fit the router: the long-running shapes (Checkpoint parameters,
    what is stored and where, placement rules, Time to Live expiry, the state
@@ -268,8 +272,9 @@ reflects.
 `https://docs.frends.com/tasks` (pattern:
 `/tasks/tasks/<system>/<method>.md`; the full system/method list is in
 llms.txt). Get Task information from docs.frends.com/tasks, not from
-`https://tasks.frends.com`. Task source code:
-`https://github.com/FrendsPlatform/Frends.<Package>`. Teach the skill how
+`https://tasks.frends.com`. Task source code: each Task's docs page links its
+repository folder; repository names do not follow package ids, so the skill
+must follow that link rather than build a URL from the package name. Teach the skill how
 to fetch relevant task information — docs and sources — when needed. You
 might not always need the latest version; note that existing processes pin
 imported task versions and upgrades are reviewable changes.
