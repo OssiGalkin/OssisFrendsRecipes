@@ -15,7 +15,7 @@ Frends integrations are **Processes**: BPMN 2.0 flows built in the **Process Edi
 - Append `.md` to any page URL for clean Markdown.
 - Every page advertises `GET <page>.md?ask=<question>&goal=<goal>`. It returns the page unchanged; do not rely on it.
 - Platform API reference: `/reference/frends-platform-api/platform-api-reference/` — its `models.md` publishes schemas no prose page states (the `ElementType` enum, Process fields, deployment bodies).
-- Tasks: `/tasks/tasks/<system>/<method>.md`; source `github.com/FrendsPlatform/Frends.<Package>`. Release notes: `/release-notes/`.
+- Tasks: `/tasks/tasks/<system>/<method>.md`; each page links the Task's source repository. Follow that link: repository names do not follow package ids (`Frends.CSV.ConvertToJSON` is in `Frends.CSV2`). Release notes: `/release-notes/`.
 
 ## Vocabulary (use these exact terms)
 

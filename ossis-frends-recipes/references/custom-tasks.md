@@ -99,7 +99,7 @@ From `harmonization_rules.md`, the rules Frends applies to its own Tasks:
 
 ## Debugging official Tasks
 
-Sources: `git clone https://github.com/FrendsPlatform/Frends.<Package>.git` → open the .sln → run unit tests first (some need a target system; check README) → replicate the issue as a unit test. Fix routes: (1) GitHub issue + contact Frends support, (2) fork + PR + email support, (3) copy source into your own Custom Task.
+Sources: clone the repository the Task's docs page links (repository names do not follow package ids) → open the .sln → run unit tests first (some need a target system; check README) → replicate the issue as a unit test. Fix routes: (1) GitHub issue + contact Frends support, (2) fork + PR + email support, (3) copy source into your own Custom Task.
 
 ## Legacy template — maintenance only
 
