@@ -9,6 +9,7 @@ position afterwards, so the representations cannot drift apart.
 """
 
 import json
+import re
 import uuid
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -28,7 +29,26 @@ TARGETS = {
                "TargetFramework": "net8.0"},
     "6.3": {"FrendsVersion": "6.3.2.5628", "ProcessExecutionVersion": "6.3.6",
             "TargetFramework": "net10.0"},
+    # copies the 6.4.0 reference export
+    "6.4": {"FrendsVersion": "6.4.0.1164", "ProcessExecutionVersion": "6.4.8",
+            "TargetFramework": "net10.0"},
 }
+# Targets with the full shape set (the 6.4 export writes every shape as 6.3.2 does).
+MODERN = {"6.3", "6.4"}
+ZERO_GUID = "00000000-0000-0000-0000-000000000000"
+
+
+def required_env_vars(*texts: str) -> List[str]:
+    """RequiredEnvironmentVariables as Frends 6.4 writes it: `Group.Name` for
+    `#env.Group.Name`, the whole `Group` for dynamic access (`#env.Group["k"]`),
+    in order of first appearance."""
+    out: List[str] = []
+    for text in texts:
+        for m in re.finditer(r"#env\.([A-Za-z_]\w*)(?:\.([A-Za-z_]\w*))?", text):
+            name = f"{m.group(1)}.{m.group(2)}" if m.group(2) else m.group(1)
+            if name not in out:
+                out.append(name)
+    return out
 
 HEADER = (
     '<?xml version="1.0" encoding="UTF-8"?>'
@@ -58,7 +78,7 @@ def _esc(s: str) -> str:
 def _ep(node_or_flow, type_no: int, params: Dict[str, Any], **over) -> Dict[str, Any]:
     e = {
         "Id": node_or_flow.bid, "Type": type_no, "Parameters": params,
-        "SelectedTypeId": None, "PromoteResultAs": None,
+        "SelectedTypeId": None, "PromoteResultAs": getattr(node_or_flow, "promote", None),
         "Name": getattr(node_or_flow, "name", None) or None,
         "Description": getattr(node_or_flow, "description", None),
         "IsDefault": None, "ShouldRetry": None, "MaxRetryCount": None,
@@ -122,7 +142,10 @@ def emit(proc: Process, seed: int = 0,
     # ---- the one walk -----------------------------------------------------
     if proc.target not in TARGETS:
         raise SpecError(f"unknown target {proc.target!r}; use one of {sorted(TARGETS)}")
-    if proc.target != "6.3":
+    if proc.target not in MODERN:
+        if any(getattr(n, "promote", None) is not None for n in plan.nodes):
+            raise SpecError("promoted values need the 6.3 or 6.4 target: their "
+                            "form comes from a 6.4.0 export")
         need = sorted({n.kind for n in plan.nodes if n.kind in KINDS_63})
         if need or proc.extra_triggers or proc.on_unhandled_error or any(
                 t.trigger_type != "ManualTrigger" for t in proc.triggers):
@@ -408,6 +431,19 @@ def emit(proc: Process, seed: int = 0,
     pv = {v.name: {"Value": v.value, "IsSecret": v.is_secret, "Mode": v.mode,
                    "Description": v.description} for v in proc.variables}
 
+    required_env = (required_env_vars(
+        json.dumps(element_parameters, ensure_ascii=False),
+        json.dumps(triggers, ensure_ascii=False))
+        if proc.target in MODERN and proc.required_env == "auto" else [])
+    from .tasks import NOTES
+    for e in element_parameters:
+        if e.get("SelectedTypeId") == "NativeAi" and \
+                (e["Parameters"] or {}).get("modelName") == ZERO_GUID:
+            NOTES.append(f"AI Connector {e['Name'] or e['Id']!r}: the model is the "
+                         f"all-zero GUID, standing for the default GPT - General. "
+                         f"Choose the model in the Tenant after import (defaults: "
+                         f"GPT - General, Text Generation, Data Extraction, General "
+                         f"World Knowledge), or give its GUID with `model:`.")
     process = {
         "Name": proc.name,
         "Modified": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f"),
@@ -438,9 +474,13 @@ def emit(proc: Process, seed: int = 0,
         "UsedSubprocessesJson": json.dumps({g: ["__localCall"] for g in used_subprocesses},
                                            separators=(",", ":")),
         **TARGETS[proc.target],
-        "StaticRequiredEnvironmentVariables": [],
-        "RequiredEnvironmentVariables": [],
-        "PromotedResultVariablesJson": "[]",
+        "StaticRequiredEnvironmentVariables": list(required_env),
+        "RequiredEnvironmentVariables": list(required_env),
+        **({"StaticRequiredCertificates": [], "RequiredCertificates": []}
+           if proc.target == "6.4" else {}),
+        "PromotedResultVariablesJson": json.dumps(
+            [e["PromoteResultAs"] for e in element_parameters if e["PromoteResultAs"]],
+            separators=(",", ":"), ensure_ascii=False),
         "MajorVersion": proc.major_version,
         "MinorVersion": proc.minor_version,
         "IsForMonitoringRule": False,
@@ -512,7 +552,7 @@ def process_export(proc: Process, seed: int = 0,
     return {
         "Processes": [p],
         "LinkedTasks": ({p["UniqueIdentifier"]: r["linked_tasks"]}
-                        if r["linked_tasks"] or proc.target != "6.3" else {}),
+                        if r["linked_tasks"] or proc.target not in MODERN else {}),
         "LinkedSubProcess": ({p["UniqueIdentifier"]: r["linked_subprocesses"]}
                              if r["linked_subprocesses"] else {}),
         "Version": EXPORT_VERSION,

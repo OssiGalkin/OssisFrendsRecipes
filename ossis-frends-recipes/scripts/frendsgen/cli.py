@@ -16,6 +16,8 @@ from .despec import despec, to_yaml
 
 
 def _generate(args) -> int:
+    from .tasks import NOTES
+    NOTES.clear()
     try:
         proc = load_file(args.spec)
     except SpecError as exc:
@@ -90,11 +92,19 @@ def _generate(args) -> int:
     from .tasks import NOTES
     for note in dict.fromkeys(NOTES):
         print(f"  note   : {note}")
-    envs = sorted(set(re.findall(r"#env\.[A-Za-z_]\w*\.[A-Za-z_]\w*", text)))
-    if envs:
+    from .emit import required_env_vars
+    proc0 = processes_in(doc)[0]
+    envs = required_env_vars(proc0["ElementParameters"], proc0["TriggersJson"])
+    listed = proc0.get("RequiredEnvironmentVariables") or []
+    if listed:
+        print(f"  env    : {', '.join(listed)}")
+        print("           Listed in RequiredEnvironmentVariables: Frends refuses the "
+              "deploy until each has a value in the target Environment.")
+    elif envs:
         print(f"  env    : {', '.join(envs)}")
-        print("           RequiredEnvironmentVariables is left empty, so Frends "
-              "does not check these at deploy. Give each a value in every "
+        print("           RequiredEnvironmentVariables is left empty (legacy form, "
+              "or required_env: none), so Frends does not check these at deploy "
+              "and a missing value fails at run time. Give each a value in every "
               "Environment the Process runs in.")
     print("  Confirm both byte count and md5 at the tenant before reading "
           "anything into an import failure.")
@@ -221,7 +231,7 @@ def main(argv=None) -> int:
                         "the GUID of the public templates, and any other Task "
                         "is refused. A shape of a Task in this export also "
                         "fixes that Task's parameter keys.")
-    g.add_argument("--target", choices=["legacy", "6.3"], default=None,
+    g.add_argument("--target", choices=["legacy", "6.3", "6.4"], default=None,
                    help="export form: legacy (5.7/6.0) or "
                         "6.3 (needed for every shape beyond the original scope); "
                         "overrides the spec's `target`")

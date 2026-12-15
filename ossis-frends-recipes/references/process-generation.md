@@ -21,7 +21,9 @@ Run everything from `scripts/` (a read-only skill directory is fine; write outpu
 
 **Any other public Task** (both forms) is named by its id and read live from its source; see *Tasks other than HTTP Request* below.
 
-Still refused by name: Shared State operations other than `AddOrUpdate` and `TryGetValue`, a filled `RequiredEnvironmentVariables` list (`generate` prints the `#env` references instead), promoted values, artifacts in an importable file, arbitrary graphs (parallel branches; a step reached from branches of different decisions). HTTP Request is the one Task the skill carries, with its parameter set and the public templates' GUID.
+**`target: "6.4"`** — everything in the 6.3 target, written with the Frends 6.4.0 envelope.
+
+Still refused by name: Shared State operations other than `AddOrUpdate`, `TryGetValue` and `TryAdd`, `#cert` references (certificates are not supported yet), artifacts in an importable file, arbitrary graphs (parallel branches; a step reached from branches of different decisions). HTTP Request is the one Task the skill carries, with its parameter set and the public templates' GUID.
 
 **Diagram only (`diagram.generate`)** — the full vocabulary: `trigger`, `scope_trigger`, `task`, `assign_variable`, `code_task`, `shared_state_task`, `call_subprocess`, `dmn_task`, `ai_connector`, `decision`, `inclusive_decision`, `return`, `throw`, `intermediate_return`, `scope`, `foreach`, `while`, `catch`, `checkpoint`, `signal_resume`, `scheduled_resume`; plus `artifacts` (`text_annotation`, `data_object_reference`, `data_store_reference`, `group`) and a per-node `color`. Arbitrary flow graphs, cycles included.
 
@@ -67,6 +69,13 @@ steps:
 - A sequence that does not end in `return`/`throw` gets a `return: #result` appended. Container bodies get their inner start event automatically.
 - `http_request` params: `method`, `url`, `message`, `result_method`, `headers: [{name, value}]`, `authentication`, `username`, `password`, `token`, `timeout_seconds`, `follow_redirects`, `throw_on_error`, `allow_invalid_certificate`, `allow_invalid_charset`, `automatic_cookie_handling`, and the `certificate_*` fields (`tasks.py`).
 - Pin `unique_identifier` only when you mean to overwrite that Process; otherwise every run gets a new GUID.
+
+### Environment Variables, promoted values, AI models
+
+- **`RequiredEnvironmentVariables`.** On the 6.3 and 6.4 targets `generate` lists every `#env` reference the Process uses: `#env.Group.Name` as `Group.Name`, dynamic access (`#env.Group["key"]`) as the whole `Group`. With the list filled, Frends refuses the deploy until each variable has a value in the target Environment. Set `required_env: none` at the top of the spec to leave it empty: the deploy then goes through without those values, and a missing one fails only when the Process runs. That is handy for deploying a Process before its configuration exists. The legacy form always leaves the list empty. `generate` prints the variables either way.
+- **Promoted values.** `promote: <name>` beside a Task, Assign Variable, Code Task or Call Subprocess step (6.3/6.4 targets). Promote small identifiers, not payloads.
+- **AI model.** An AI Connector's model is a GUID of the target Tenant. Without `model:`, the generator writes the all-zero GUID, standing for the default "GPT - General", and `generate` reminds you to choose the model in the Tenant after import. The defaults are GPT - General, Text Generation, Data Extraction and General World Knowledge; an export names them only by GUID.
+- **Certificates.** Not supported yet: a spec using `#cert` is refused. Set certificates in the Process Editor after import.
 
 ### Tasks other than HTTP Request
 
@@ -120,6 +129,9 @@ steps:
           rules: [{when: ["<5"], then: '"Low"'}]}
   - shared_state: {operation: AddOrUpdate, key: k, value: {csharp: "#var.x"}, ttl: 2}
   - shared_state: {operation: TryGetValue, key: k, global: true}   # no value; ttl 60 and throw_if_false false by default
+  - shared_state: {operation: TryAdd, key: k, value: "77", ttl: 60}
+  - task: {...}
+    promote: order_id        # 6.3/6.4 targets: Task, Assign Variable, Code Task, Call Subprocess
   - ai_connector: {params: {...from lift --spec...}, user_prompt: "...", model: "..."}
   - wait_until: {checkpoint: {name: Wait}, condition: "...", every_minutes: 60, max_iterations: 24}
   - checkpoint: {name: Before signal}

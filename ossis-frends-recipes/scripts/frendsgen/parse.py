@@ -41,6 +41,8 @@ def _target_of(proc) -> str:
         major, minor = (int(x) for x in v.split(".")[:2])
     except ValueError:
         return "legacy"
+    if (major, minor) >= (6, 4):
+        return "6.4"
     return "6.3" if (major, minor) >= (6, 3) else "legacy"
 
 
@@ -130,6 +132,10 @@ def lift_process(proc: Dict[str, Any],
             name = el.get("name") or name
         common = dict(name=name, description=e.get("Description"),
                       should_not_log_result=e.get("ShouldNotLogResult"), bid=nid)
+        if e.get("PromoteResultAs") is not None:
+            if t not in (1, 12, 7):
+                raise Unliftable(f"{nid}: a promoted value on Type {t} is not supported")
+            common["promote"] = e["PromoteResultAs"]
         if t == 1:
             key = task_for_type_id(e["SelectedTypeId"])
             if key is None:
@@ -390,7 +396,7 @@ def lift_process(proc: Dict[str, Any],
             raise Unliftable(f"{e['Id']}: Type {e['Type']} entry with no element")
 
     target_form = _target_of(proc)
-    if target_form != "6.3" and (len(triggers) > 1 or triggers[0].trigger_type
+    if target_form not in ("6.3", "6.4") and (len(triggers) > 1 or triggers[0].trigger_type
                                  != "ManualTrigger"):
         raise Unliftable("only the Manual Trigger exists in the legacy form")
     return Process(name=proc["Name"], description=proc.get("Description") or "",

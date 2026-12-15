@@ -58,6 +58,7 @@ class Node:
     name: Optional[str] = None
     description: Optional[str] = None
     should_not_log_result: Optional[bool] = None
+    promote: Optional[str] = None    # PromoteResultAs: Task, Code Task, Call Subprocess
     bid: Optional[str] = None        # BPMN element id, allocated once
     # geometry, filled by layout
     x: float = 0.0
@@ -337,7 +338,11 @@ class Process:
     subprocesses: Dict[str, SubprocessRef] = field(default_factory=dict)
     on_unhandled_error: Optional[UnhandledErrorCall] = None
     preserve_references_at_checkpoint: Optional[bool] = None
-    target: str = "legacy"                   # "legacy" (5.7/6.0 form) or "6.3"
+    target: str = "legacy"                   # "legacy" (5.7/6.0 form), "6.3" or "6.4"
+    # "auto": RequiredEnvironmentVariables lists the #env references (6.3/6.4
+    # targets), so Frends refuses a deploy until each has a value; "none":
+    # left empty, so the deploy goes through and a missing value fails at run time.
+    required_env: str = "auto"
     # A Subprocess: IsSubprocess true, one Manual Trigger whose parameters are
     # what callers pass. Nothing else about its export is known to differ.
     is_subprocess: bool = False

@@ -25,7 +25,16 @@ SUPPORTED_STEPS = ("task", "assign", "code", "decision", "foreach", "while",
 
 # Keys allowed beside the step key on any step.
 COMMON_KEYS = {"name", "description", "no_log", "retry", "params", "expression",
-               "on_error", "respond_early"}
+               "on_error", "respond_early", "promote"}
+
+# Shapes a promoted value is observed on (a 6.4.0 export): Task, the Type 12
+# shape (Assign Variable and Code Task), Call Subprocess.
+PROMOTE_KINDS = {"task", "assign", "code", "call"}
+
+# An AI Connector's model is a GUID of the target Tenant. Generated files get
+# the all-zero GUID, standing for the default "GPT - General"; the model is
+# chosen in the Tenant after import, or given with `model:`.
+DEFAULT_AI_MODEL = "00000000-0000-0000-0000-000000000000"
 
 # The target being loaded. Legacy specs name an unnamed Assign Variable
 # "Assign <variable>" (unchanged behaviour); the 6.3.2 editor leaves it unnamed.
@@ -33,8 +42,9 @@ _TARGET = ["legacy"]
 
 # Shared State operations whose parameter set has been observed.
 # Operations with an observed parameter set: AddOrUpdate in the 6.3.2 reference
-# export and in public 5.7 templates, TryGetValue in a public 5.7 template.
-SHARED_STATE_OPS = {"AddOrUpdate", "TryGetValue"}
+# export and in public 5.7 templates, TryGetValue in a public 5.7 template,
+# TryAdd in a 6.4.0 export.
+SHARED_STATE_OPS = {"AddOrUpdate", "TryGetValue", "TryAdd"}
 
 # Shapes and features that exist in Frends but that this tool refuses to
 # guess at. Naming them is more useful than a generic error.
@@ -184,6 +194,13 @@ def _step_core(s: Any, where: str):
 
     common = dict(name=s.get("name"), description=s.get("description"),
                   should_not_log_result=s.get("no_log"))
+    if "promote" in s:
+        if kind not in PROMOTE_KINDS:
+            raise SpecError(f"{where}: `promote` is supported on "
+                            f"{sorted(PROMOTE_KINDS)}, not {kind!r}")
+        if not isinstance(s["promote"], str):
+            raise SpecError(f"{where}: `promote` takes the promoted value's name")
+        common["promote"] = s["promote"]
 
     if kind == "task":
         body = s["task"]
@@ -390,6 +407,8 @@ def _step_core(s: Any, where: str):
                                       "disableWordWrap": False}]
         if "model" in body:
             params["modelName"] = body["model"]
+        elif not params.get("modelName"):
+            params["modelName"] = DEFAULT_AI_MODEL
         return AiConnector(params=params, **common)
 
     if kind == "checkpoint":
@@ -687,10 +706,24 @@ def _check_results_after_join(steps: Any) -> None:
     walk(steps, "steps")
 
 
+def _required_env(v: Any) -> str:
+    if v not in ("auto", "none"):
+        raise SpecError(f"required_env must be 'auto' or 'none', got {v!r}")
+    return v
+
+
+def _check_no_cert(doc: Dict[str, Any]) -> None:
+    if "#cert." in json.dumps(doc, ensure_ascii=False).lower():
+        raise SpecError("#cert references are not supported yet: how a Process "
+                        "export lists the certificates it requires has not been "
+                        "seen. Set the certificate in the Process Editor after "
+                        "import.")
+
+
 def load_spec(doc: Dict[str, Any]) -> Process:
     unknown = set(doc) - {"name", "description", "trigger", "triggers", "variables",
                           "steps", "modifier", "unique_identifier", "major_version",
-                          "minor_version", "target", "subprocesses",
+                          "minor_version", "target", "subprocesses", "required_env",
                           "on_unhandled_error", "preserve_references_at_checkpoint",
                           "subprocess"}
     if unknown:
@@ -698,6 +731,7 @@ def load_spec(doc: Dict[str, Any]) -> Process:
     if not doc.get("name"):
         raise SpecError("spec needs a 'name'")
     _check_wait_until_placement(doc.get("steps"))
+    _check_no_cert(doc)
     _check_unique_names(doc.get("steps"))
     _check_results_after_join(doc.get("steps"))
 
@@ -775,6 +809,7 @@ def load_spec(doc: Dict[str, Any]) -> Process:
         on_unhandled_error=oue,
         preserve_references_at_checkpoint=doc.get("preserve_references_at_checkpoint"),
         target=str(doc.get("target", "legacy")),
+        required_env=_required_env(doc.get("required_env", "auto")),
         is_subprocess=bool(doc.get("subprocess", False)),
     )
 

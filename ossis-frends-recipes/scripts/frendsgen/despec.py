@@ -24,6 +24,8 @@ def _named(d: Dict[str, Any], n: Node) -> Dict[str, Any]:
         d["description"] = n.description
     if n.should_not_log_result is not None:
         d["no_log"] = n.should_not_log_result
+    if getattr(n, "promote", None) is not None:
+        d["promote"] = n.promote
     return d
 
 
@@ -83,6 +85,8 @@ def _step_core(n: Node) -> Dict[str, Any]:
             d["name"] = n.name
         if n.description:
             d["description"] = n.description
+        if n.promote is not None:
+            d["promote"] = n.promote
         return d
 
     if n.kind == "inclusive":
@@ -157,6 +161,8 @@ def _step_core(n: Node) -> Dict[str, Any]:
             d["name"] = n.name             # null keeps an unnamed shape unnamed
         if n.description:
             d["description"] = n.description
+        if n.promote is not None:
+            d["promote"] = n.promote
         return d
 
     if n.kind == "code":
@@ -266,6 +272,8 @@ def despec(proc: Process) -> Dict[str, Any]:
                                      "params": _vals(proc.on_unhandled_error.params)}
     if proc.preserve_references_at_checkpoint is not None:
         doc["preserve_references_at_checkpoint"] = proc.preserve_references_at_checkpoint
+    if proc.required_env != "auto":
+        doc["required_env"] = proc.required_env
     doc["major_version"] = proc.major_version
     doc["minor_version"] = proc.minor_version
     if proc.variables:
